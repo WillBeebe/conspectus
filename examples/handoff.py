@@ -1,13 +1,25 @@
 """Run two independent observer processes with fresh keys and separate workspaces."""
+import argparse
 import hashlib
 import json
 from pathlib import Path
 import shutil
 import subprocess
-import sys
 import tempfile
 
-cli = sys.argv[1] if len(sys.argv) > 1 else "conspectus"
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("cli", nargs="?", default="conspectus")
+mode = parser.add_mutually_exclusive_group()
+mode.add_argument("--send", type=Path, help="export a synthetic handoff to a new directory")
+mode.add_argument("--receive", type=Path, help="import the synthetic handoff")
+parser.add_argument("--signer")
+parser.add_argument("--head")
+args = parser.parse_args()
+if args.receive and not (args.signer and args.head):
+    parser.error("--receive needs both --signer and --head")
+if not args.receive and (args.signer or args.head):
+    parser.error("pins require --receive")
+cli = args.cli
 
 
 def invoke(*args, reject=False):
@@ -35,6 +47,11 @@ def send(process, message):
     return json.loads(event)
 
 
+def example_grant(name):
+    # In Nectere the worker lease supplies this digest.
+    return hashlib.sha256(("example " + name).encode()).hexdigest()
+
+
 def run(base, name, before, after, parent=()):
     root = base / name
     root.mkdir(mode=0o700)
@@ -44,8 +61,7 @@ def run(base, name, before, after, parent=()):
     key = base / (name + ".key")
     journal = base / (name + ".jsonl")
     signer = invoke("keygen", "--key", key)["signer"]
-    # In Nectere the worker lease supplies this digest.
-    grant = hashlib.sha256(("example " + name).encode()).hexdigest()
+    grant = example_grant(name)
     with subprocess.Popen(
         [cli, "observe", "--key", key, "--journal", journal, "--root", root, *parent],
         stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True
@@ -70,21 +86,46 @@ def run(base, name, before, after, parent=()):
     return journal, final
 
 
+def export_builder(base, dest):
+    first, builder = run(base, "builder", b"retries=3\n", b"retries=5\n")
+    dest.mkdir(mode=0o700)
+    # Export only the public example file and journal. Never copy the key.
+    shutil.copyfile(first, dest / "builder.jsonl")
+    shutil.copyfile(base / "builder" / "settings", dest / "settings")
+    return builder
+
+
+def review(base, source, builder):
+    received = source / "builder.jsonl"
+    grant = example_grant("builder")
+    checked = invoke("verify", *pins(received, builder), "--grant", grant)
+    if checked["event"] != "complete":
+        raise RuntimeError("incomplete handoff")
+    edited = (source / "settings").read_bytes()
+    # run() restores the fixture's private mode. The receiving observer
+    # checks those permissions and the contents before signing activation.
+    parent = pins(received, builder, parent=True)
+    second, reviewer = run(base, "reviewer", edited, b"# reviewed\n" + edited, parent)
+    if reviewer["signer"] == builder["signer"]:
+        raise RuntimeError("expected distinct signers")
+    trace = invoke("trace", *pins(second, reviewer), *parent,
+                   "--path", "settings", "--offset", "19")
+    if trace["agent"] != "builder" or trace["offset"] != 8 or trace["head"] != builder["head"]:
+        raise RuntimeError("incorrect origin")
+    print("Verified both sessions. Rejected wrong grants, stale heads and truncated logs.")
+    print("settings byte 19 maps to builder byte 8, where 3 became 5.")
+
+
 with tempfile.TemporaryDirectory() as folder:
     base = Path(folder).resolve()
     base.chmod(0o700)
-    raw = b"retries=3\n"
-    edited = b"retries=5\n"
-    first, builder = run(base, "builder", raw, edited)
-    # Transfer only the journal and the scoped bytes. In production retain
-    # signer and terminal digest independently of the transferred copy.
-    received = base / "received.jsonl"
-    shutil.copyfile(first, received)
-    parent = pins(received, builder, parent=True)
-    second, reviewer = run(base, "reviewer", edited, b"# reviewed\n" + edited, parent)
-    trace = invoke("trace", *pins(second, reviewer), *parent,
-                   "--path", "settings", "--offset", "19")
-    if trace["agent"] != "builder" or trace["offset"] != 8:
-        raise RuntimeError("incorrect origin")
-    print("Verified both handoffs. Rejected wrong grants, stale heads and truncated logs.")
-    print("settings byte 19 maps to builder byte 8, where 3 became 5.")
+    if args.receive:
+        review(base, args.receive, {"signer": args.signer, "head": args.head})
+    else:
+        bundle = args.send or base / "transfer"
+        pins_out = export_builder(base, bundle)
+        if args.send:
+            print("signer=" + pins_out["signer"])
+            print("head=" + pins_out["head"])
+        else:
+            review(base, bundle, pins_out)

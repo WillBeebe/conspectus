@@ -5,3 +5,4 @@
 *.jsonl
 *.out
 .DS_Store
+/transfer/

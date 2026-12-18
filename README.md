@@ -23,6 +23,22 @@ python3 examples/handoff.py ./bin/conspectus
 
 [The example](examples/handoff.py) generates independent keys and temporary workspaces on one host. Each operator can verify a journal offline. File transfer and the exchange of trusted reference values happen separately.
 
+### Send the example to another host
+
+On the builder, run the following command. It creates a new directory containing only `settings` and `builder.jsonl`. Save the printed public signer and head separately.
+
+```sh
+python3 examples/handoff.py ./bin/conspectus --send ./transfer
+```
+
+On the reviewer, build the same revision and copy the two files into a new `transfer` directory. Set `SIGNER` and `HEAD` from the trusted sender through an independent channel. The recipient restores the example file's 0600 mode and checks the builder's grant and view before editing.
+
+```sh
+python3 examples/handoff.py ./bin/conspectus --receive ./transfer --signer "$SIGNER" --head "$HEAD"
+```
+
+[CI](.github/workflows/check.yml) runs the sender on Linux and the reviewer on macOS. The artifact carries the synthetic files and job outputs carry the pins. Both jobs trust the same workflow. The roadmap calls for a separate trial with independent operators.
+
 ## Where it fits
 
 | Component | Responsibility |
