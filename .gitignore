@@ -1,0 +1,7 @@
+/conspectus
+/bin/
+*.test
+*.key
+*.jsonl
+*.out
+.DS_Store
