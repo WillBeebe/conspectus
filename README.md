@@ -1,8 +1,10 @@
 # Conspectus
 
-**[Catena experiment](https://github.com/WillBeebe/catena/blob/2ea6ae08f2567d39c1aa9061aa74c13babac6670/ROADMAP.md#conspectus-workspace-checkpoints).** Conspectus lets a second operator check what changed in a leased workspace and follow a byte across a handoff.
+**[Catena experiment](https://github.com/WillBeebe/catena/blob/main/ROADMAP.md#conspectus-workspace-checkpoints).** Conspectus lets a second operator check what changed in a leased workspace and follow a byte across a handoff.
 
 A builder changes `retries=3` to `retries=5`. A reviewer on a separate copy inserts `# reviewed` and a newline at the top. Byte 19 of the final file now holds the digit. With both signed journals, Conspectus traces that byte back to the builder's replacement at byte 8. If the reviewer starts with a different file, the handoff fails.
+
+See [experiment status and next steps](EXPERIMENT.md) for the evidence so far, the two-operator trial and the criteria for promotion.
 
 ## Try it locally
 
@@ -43,23 +45,23 @@ python3 examples/handoff.py ./bin/conspectus --receive ./transfer --signer "$SIG
 
 | Component | Responsibility |
 | --- | --- |
-| [Fabrica](https://github.com/WillBeebe/fabrica/pull/1) | Admit a request against compute capacity, workspace permissions and model budgets. |
-| [Nectere](https://github.com/WillBeebe/nectere/pull/2) | Mount the permitted paths for a Linux lease worker. With observation enabled, wait for activation and verify the final journal before accepting a result. |
+| [Fabrica](https://github.com/WillBeebe/fabrica/blob/main/strict-grants.md) | Admit a request against compute capacity, workspace permissions and model budgets. |
+| [Nectere](https://github.com/WillBeebe/nectere/blob/main/docs/worker-grants.md) | Mount the permitted paths for a Linux lease worker. With observation enabled, wait for activation and verify the final journal before accepting a result. |
 | [Nexum](https://github.com/WillBeebe/nexum) | Bind the task and worker grant to a signed handoff. Nectere includes the observer's public key and terminal digest in its assessment. |
 | Conspectus | Observe the scoped regular files and sign the ordered checkpoints. Verify the resulting evidence independently. |
 
-The integrations are experimental and require the corresponding branches. The CLI also works on its own. Run it on the trusted host, outside the worker's authority. Keep a private workspace per writer and stop writes during capture. The host provides isolation and must exclude other writers throughout an attempt.
+The integration is opt-in on Nectere’s main branch. The CLI also works on its own. Run it on the trusted host, outside the worker's authority. Keep a private workspace per writer and stop writes during capture. The host provides isolation and must exclude other writers throughout an attempt.
 
 ### Run the Nectere integration test
 
-From this checkout, build the CLI as above and use a sibling checkout of the [integration branch](https://github.com/WillBeebe/nectere/tree/codex/conspectus-experiment). These tests use a controlled worker with the real observer, Fabrica admission and signed Nexum receipts.
+From this checkout, build the CLI as above and use a sibling checkout of [Nectere main](https://github.com/WillBeebe/nectere). These tests use a controlled worker with the real observer, Fabrica admission and signed Nexum receipts.
 
 ```sh
 observer="$(pwd -P)/bin/conspectus"
 GOWORK=off NECTERE_TEST_CONSPECTUS_BIN="$observer" go -C ../nectere test -race -count=1 -run '^TestConspectus' ./internal/engine
 ```
 
-The [runner guide](https://github.com/WillBeebe/nectere/blob/691e3a43cf35fa164f7ef1e48c0b1b843433ccbd/docs/conspectus.md) covers setup, a sample task and recovery. The [Catena roadmap proposal](https://github.com/WillBeebe/catena/pull/1) requires an independent two-host trial before promotion.
+The [runner guide](https://github.com/WillBeebe/nectere/blob/main/docs/conspectus.md) covers setup, a sample task and recovery. The [Catena roadmap](https://github.com/WillBeebe/catena/blob/main/ROADMAP.md#conspectus-workspace-checkpoints) requires an independent two-host trial before promotion.
 
 ## What the evidence says
 
