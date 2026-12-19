@@ -1,6 +1,30 @@
-# Conspectus
+<p align="center">
+  <strong>◇</strong>
+</p>
 
-**[Catena experiment](https://github.com/WillBeebe/catena/blob/main/ROADMAP.md#conspectus-workspace-checkpoints).** Conspectus lets a second operator check what changed in a leased workspace and follow a byte across a handoff.
+<h1 align="center">Conspectus</h1>
+
+<p align="center">
+  <em>con·spec·tus</em> (Lat. “view”) — <strong>Follow every changed byte across a leased workspace handoff.</strong><br />
+  Signed checkpoint observer for workspace grants across <a href="https://catena.fyi/#collection">Catena</a>, <a href="https://fabrica.fyi/">Fabrica</a>, <a href="https://nectere.fyi/">Nectere</a>, and <a href="https://nexum.fyi/">Nexum</a>.
+</p>
+
+<p align="center">
+  <a href="https://catena.fyi/engineering.html">Blueprints</a> ·
+  <a href="EXPERIMENT.md">Experiment Status</a> ·
+  <a href="PROTOCOL.md">Operator Protocol</a> ·
+  <a href="https://catena.fyi/">Catena</a> ·
+  <a href="https://github.com/WillBeebe/catena/blob/main/ROADMAP.md#conspectus-workspace-checkpoints">Roadmap</a> ·
+  <a href="https://github.com/WillBeebe/comlink">Comlink</a> ·
+  <a href="https://fari.fyi/">Fari</a>
+</p>
+
+---
+
+Conspectus lets a second operator check what changed in a leased workspace and follow a byte across a handoff.
+
+> [!NOTE]
+> **Experiment** · **[Apache-2.0](LICENSE)** · Go `1.26` on Linux (`openat2`) or macOS; Python `3` for multi-process handoff example. Currently has no standalone website (tracked in [catena.fyi/#collection](https://catena.fyi/#collection)). Format and CLI remain experimental without an independent third-party audit.
 
 A builder changes `retries=3` to `retries=5`. A reviewer on a separate copy inserts `# reviewed` and a newline at the top. Byte 19 of the final file now holds the digit. With both signed journals, Conspectus traces that byte back to the builder's replacement at byte 8. If the reviewer starts with a different file, the handoff fails.
 
@@ -83,3 +107,9 @@ go test -race ./...
 ```
 
 The journal format and CLI are experimental. [Apache 2.0](LICENSE).
+
+---
+
+## Part of the Catena Ecosystem
+
+[00 · Catena](https://catena.fyi/) · [01 · Comlink](https://comlink.fyi/) · [02 · Nexum](https://nexum.fyi/) · [03 · Fari / faric](https://fari.fyi/) · [04 · Nectere](https://nectere.fyi/) · [Engineering](https://catena.fyi/engineering.html) · [Roadmap](https://github.com/WillBeebe/catena/blob/main/ROADMAP.md)
