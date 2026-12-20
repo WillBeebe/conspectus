@@ -23,7 +23,7 @@ jobs:
       - run: go test -race -count=1 ./...
       - run: go run ./cmd/conspectus demo
       - run: go build -o "$RUNNER_TEMP/conspectus" ./cmd/conspectus
-      - run: python3 examples/handoff.py "$RUNNER_TEMP/conspectus"
+      - run: go run ./examples/handoff "$RUNNER_TEMP/conspectus"
 
   builder:
     runs-on: ubuntu-latest
@@ -40,7 +40,7 @@ jobs:
           go-version-file: go.mod
       - run: go build -o "$RUNNER_TEMP/conspectus" ./cmd/conspectus
       - id: send
-        run: python3 examples/handoff.py "$RUNNER_TEMP/conspectus" --send "$RUNNER_TEMP/transfer" >> "$GITHUB_OUTPUT"
+        run: go run ./examples/handoff "$RUNNER_TEMP/conspectus" --send "$RUNNER_TEMP/transfer" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v7
         with:
           name: synthetic-handoff
@@ -71,5 +71,5 @@ jobs:
           SIGNER: ${{ needs.builder.outputs.signer }}
           HEAD: ${{ needs.builder.outputs.head }}
         run: |
-          python3 examples/handoff.py "$RUNNER_TEMP/conspectus" \
+          go run ./examples/handoff "$RUNNER_TEMP/conspectus" \
             --receive "$RUNNER_TEMP/transfer" --signer "$SIGNER" --head "$HEAD"

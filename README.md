@@ -24,7 +24,7 @@
 Conspectus lets a second operator check what changed in a leased workspace and follow a byte across a handoff.
 
 > [!NOTE]
-> **Experiment** · **[Apache-2.0](LICENSE)** · Go `1.26` on Linux (`openat2`) or macOS; Python `3` for multi-process handoff example. Currently has no standalone website (tracked in [catena.fyi/#collection](https://catena.fyi/#collection)). Format and CLI remain experimental without an independent third-party audit.
+> **Experiment** · **[Apache-2.0](LICENSE)** · Go `1.26` on Linux (`openat2`) or macOS; multi-process handoff example backed by Go and Fari 4 policies. Currently has no standalone website (tracked in [catena.fyi/#collection](https://catena.fyi/#collection)). Format and CLI remain experimental without an independent third-party audit.
 
 A builder changes `retries=3` to `retries=5`. A reviewer on a separate copy inserts `# reviewed` and a newline at the top. Byte 19 of the final file now holds the digit. With both signed journals, Conspectus traces that byte back to the builder's replacement at byte 8. If the reviewer starts with a different file, the handoff fails.
 
@@ -40,27 +40,27 @@ cd conspectus
 go run ./cmd/conspectus demo
 ```
 
-Look for `substitution_rejected: true`, two verified heads and a trace with agent `builder`, offset 8, one byte removed and one inserted. To run the same workflow through separate observer processes, including checks for a wrong grant, stale head and truncated journal, use Python 3.
+Look for `substitution_rejected: true`, two verified heads and a trace with agent `builder`, offset 8, one byte removed and one inserted. To run the same workflow through separate observer processes, including checks for a wrong grant, stale head and truncated journal, run the Go handoff example (zero Python):
 
 ```sh
 go build -o ./bin/conspectus ./cmd/conspectus
-python3 examples/handoff.py ./bin/conspectus
+go run ./examples/handoff ./bin/conspectus
 ```
 
-[The example](examples/handoff.py) generates independent keys and temporary workspaces on one host. Each operator can verify a journal offline. File transfer and the exchange of trusted reference values happen separately.
+[The example](examples/handoff/main.go) generates independent keys and temporary workspaces on one host. Each operator can verify a journal offline. File transfer and the exchange of trusted reference values happen separately.
 
 ### Send the example to another host
 
 On the builder, run the following command. It creates a new directory containing only `settings` and `builder.jsonl`. Save the printed public signer and head separately.
 
 ```sh
-python3 examples/handoff.py ./bin/conspectus --send ./transfer
+go run ./examples/handoff ./bin/conspectus --send ./transfer
 ```
 
 On the reviewer, build the same revision and copy the two files into a new `transfer` directory. Set `SIGNER` and `HEAD` from the trusted sender through an independent channel. The recipient restores the example file's 0600 mode and checks the builder's grant and view before editing.
 
 ```sh
-python3 examples/handoff.py ./bin/conspectus --receive ./transfer --signer "$SIGNER" --head "$HEAD"
+go run ./examples/handoff ./bin/conspectus --receive ./transfer --signer "$SIGNER" --head "$HEAD"
 ```
 
 [CI](.github/workflows/check.yml) runs the sender on Linux and the reviewer on macOS. The artifact carries the synthetic files and job outputs carry the pins. Both jobs trust the same workflow. The roadmap calls for a separate trial with independent operators.

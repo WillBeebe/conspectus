@@ -1,0 +1,30 @@
+fari 4
+# CLI mode, observer acknowledgement, and handoff verification rules for Conspectus.
+
+choice ModeVerdict
+    RunFull
+    SendOnly
+    ReceiveOnly
+    ConflictingModes
+    MissingPins
+    UnexpectedPins
+end
+
+export refrain check_cli_mode(has_send: Bool, has_receive: Bool, has_signer: Bool, has_head: Bool) -> ModeVerdict ! {}
+    return match has_send | has_receive | has_signer | has_head
+        true  | true  | _     | _     -> ConflictingModes
+        false | true  | true  | true  -> ReceiveOnly
+        false | true  | _     | _     -> MissingPins
+        true  | false | false | false -> SendOnly
+        false | false | false | false -> RunFull
+        _     | _     | _     | _     -> UnexpectedPins
+    end
+end
+
+export refrain valid_ack(signer_matches: Bool, event_matches: Bool) -> Bool ! {}
+    return signer_matches and event_matches
+end
+
+export refrain handoff_verified(distinct_signers: Bool, agent_ok: Bool, offset_ok: Bool, head_ok: Bool, rejected_wrong_grant: Bool, rejected_initial_head: Bool, rejected_truncated: Bool) -> Bool ! {}
+    return distinct_signers and agent_ok and offset_ok and head_ok and rejected_wrong_grant and rejected_initial_head and rejected_truncated
+end
