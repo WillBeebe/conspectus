@@ -1,47 +1,142 @@
 name: Workspace evidence
 on: [push, pull_request]
-permissions:
-  contents: read
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  GOWORK: "off"
+
 jobs:
-  verify:
+  static:
+    name: Static & module checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version-file: go.mod
+      - name: Verify modules and cross-OS vet
+        shell: bash
+        run: |
+          set -euo pipefail
+          go mod verify
+          go mod tidy -diff
+          go vet -mod=readonly ./...
+          GOOS=darwin go vet -mod=readonly ./...
+
+  verify-test:
+    name: Race tests (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 12
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
-      - uses: actions/setup-go@v6
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
         with:
           go-version-file: go.mod
-      - run: go mod verify
-      - run: go mod tidy -diff
-      - run: go vet ./...
-      - run: go test -race -count=1 ./...
-      - run: go run ./cmd/conspectus demo
-      - run: go build -o "$RUNNER_TEMP/conspectus" ./cmd/conspectus
-      - run: go run ./examples/handoff "$RUNNER_TEMP/conspectus"
+      - name: Run native vet and race test suite
+        shell: bash
+        run: |
+          set -euo pipefail
+          go vet -mod=readonly ./...
+          go test -mod=readonly -race -count=1 ./...
+
+  verify-demo:
+    name: Demo & local handoff (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version-file: go.mod
+      - name: Run demo and single-host handoff example
+        shell: bash
+        run: |
+          set -euo pipefail
+          go run -mod=readonly ./cmd/conspectus demo
+          go build -mod=readonly -o "$RUNNER_TEMP/conspectus" ./cmd/conspectus
+          go run -mod=readonly ./examples/handoff "$RUNNER_TEMP/conspectus"
+
+  verify:
+    name: verify
+    if: always()
+    needs: [static, verify-test, verify-demo]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Verify all parallel verify checks succeeded
+        shell: bash
+        env:
+          RES_STATIC: ${{ needs.static.result }}
+          RES_VERIFY_TEST: ${{ needs.verify-test.result }}
+          RES_VERIFY_DEMO: ${{ needs.verify-demo.result }}
+        run: |
+          set -euo pipefail
+          for pair in \
+            "static:${RES_STATIC}" \
+            "verify-test:${RES_VERIFY_TEST}" \
+            "verify-demo:${RES_VERIFY_DEMO}"; do
+            name="${pair%%:*}"
+            res="${pair#*:}"
+            if [ "$res" != "success" ]; then
+              echo "Required job '${name}' did not succeed (result=${res})." >&2
+              exit 1
+            fi
+          done
+          echo "All parallel verify checks succeeded."
 
   builder:
     runs-on: ubuntu-latest
     timeout-minutes: 8
+    permissions:
+      contents: read
     outputs:
       signer: ${{ steps.send.outputs.signer }}
       head: ${{ steps.send.outputs.head }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
-      - uses: actions/setup-go@v6
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
         with:
           go-version-file: go.mod
-      - run: go build -o "$RUNNER_TEMP/conspectus" ./cmd/conspectus
+      - name: Build CLI and export synthetic handoff
+        shell: bash
+        run: |
+          set -euo pipefail
+          go build -mod=readonly -o "$RUNNER_TEMP/conspectus" ./cmd/conspectus
       - id: send
-        run: go run ./examples/handoff "$RUNNER_TEMP/conspectus" --send "$RUNNER_TEMP/transfer" >> "$GITHUB_OUTPUT"
-      - uses: actions/upload-artifact@v7
+        shell: bash
+        run: |
+          set -euo pipefail
+          go run -mod=readonly ./examples/handoff "$RUNNER_TEMP/conspectus" --send "$RUNNER_TEMP/transfer" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: synthetic-handoff
           path: |
@@ -54,22 +149,30 @@ jobs:
     needs: builder
     runs-on: macos-latest
     timeout-minutes: 8
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
-      - uses: actions/setup-go@v6
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
         with:
           go-version-file: go.mod
-      - run: go build -o "$RUNNER_TEMP/conspectus" ./cmd/conspectus
-      - uses: actions/download-artifact@v8
+      - name: Build CLI for macOS reviewer
+        shell: bash
+        run: |
+          set -euo pipefail
+          go build -mod=readonly -o "$RUNNER_TEMP/conspectus" ./cmd/conspectus
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: synthetic-handoff
           path: ${{ runner.temp }}/transfer
       - name: Verify the Linux observation and trace a byte across hosts
+        shell: bash
         env:
           SIGNER: ${{ needs.builder.outputs.signer }}
           HEAD: ${{ needs.builder.outputs.head }}
         run: |
-          go run ./examples/handoff "$RUNNER_TEMP/conspectus" \
+          set -euo pipefail
+          go run -mod=readonly ./examples/handoff "$RUNNER_TEMP/conspectus" \
             --receive "$RUNNER_TEMP/transfer" --signer "$SIGNER" --head "$HEAD"
