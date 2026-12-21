@@ -3,7 +3,7 @@
 Follow every changed byte across a leased workspace handoff with signed checkpoints.
 
 - Source: https://github.com/WillBeebe/conspectus
-- Website: https://catena.fyi/conspectus/
+- Website: https://conspectus.fyi/
 - Collection: https://catena.fyi/ (Catena 1.0 distributed cognitive architecture)
 
 ## Requirements

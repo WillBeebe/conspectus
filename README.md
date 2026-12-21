@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="https://catena.fyi/conspectus/">Website</a> ·
+  <a href="https://conspectus.fyi/">Website</a> ·
   <a href="site/agents.md">Agent Brief</a> ·
   <a href="https://catena.fyi/engineering.html">Blueprints</a> ·
   <a href="EXPERIMENT.md">Experiment Status</a> ·
