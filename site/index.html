@@ -1,0 +1,427 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark light">
+<meta name="theme-color" content="#152026" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#f3f6f4" media="(prefers-color-scheme: light)">
+<title>Conspectus — The traveling five · Signed workspace checkpoints</title>
+<meta name="description" content="Who put the 5 at byte 19? Conspectus traces changed bytes across leased workspace handoffs using signed Ed25519 checkpoints on Linux openat2 and macOS.">
+<link rel="canonical" href="https://catena.fyi/conspectus/">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://catena.fyi/conspectus/">
+<meta property="og:title" content="Conspectus — The traveling five">
+<meta property="og:description" content="Who put the 5 at byte 19? Follow a changed byte across signed workspace checkpoints, back through the handoff and home to the edit that made it.">
+<meta property="og:image" content="https://catena.fyi/conspectus/preview.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Conspectus — The traveling five">
+<meta name="twitter:description" content="Follow every changed byte across a leased workspace handoff with signed checkpoints.">
+<meta name="twitter:image" content="https://catena.fyi/conspectus/preview.png">
+<link rel="icon" type="image/svg+xml" href="./favicon.svg">
+<link rel="icon" href="./favicon.ico" sizes="any">
+<link rel="icon" type="image/png" href="./favicon.png" sizes="128x128">
+<link rel="stylesheet" href="./identity.css">
+<script src="./site.js" defer></script>
+<script src="./identity.js" defer></script>
+</head>
+<body data-world="conspectus">
+<a class="cs-skip" href="#main">Skip to content</a>
+
+<div class="cs-rail">
+  <nav class="cs-wrap cs-rail-in" aria-label="Catena 1.0 ecosystem">
+    <div class="cs-rail-links">
+      <a class="is-home" href="https://catena.fyi/">00 Catena 1.0</a>
+      <a href="https://comlink.fyi/">01 Comlink</a>
+      <a href="https://nexum.fyi/">02 Nexum</a>
+      <a href="https://fari.fyi/">03 Fari</a>
+      <a href="https://nectere.fyi/">04 Nectere</a>
+      <a href="https://fabrica.fyi/">12 Fabrica</a>
+      <a href="https://vestigium.fyi/">09 Vestigium</a>
+      <a href="https://catena.fyi/extensions/">17 Extensions</a>
+      <a href="https://catena.fyi/engineering.html">Engineering</a>
+      <a href="https://catena.fyi/atlas.html#atlas-identities">Atlas (19)</a>
+      <a href="https://github.com/WillBeebe/conspectus">GitHub &nearr;</a>
+    </div>
+    <button type="button" class="cs-toggle" data-theme-toggle aria-pressed="false">Light mode</button>
+  </nav>
+</div>
+
+<header class="cs-header">
+  <div class="cs-wrap cs-header-in">
+    <a class="cs-brand" href="#main" aria-label="Conspectus home">
+      <img src="./logo.svg" width="34" height="34" alt="" aria-hidden="true">
+      <span>conspectus</span>
+      <span class="cs-badge">16 · VIEW · 1 DEP</span>
+    </a>
+    <nav class="cs-nav" aria-label="Conspectus sections">
+      <a href="#handoff">Handoff Bench</a>
+      <a href="#protocol">openat2 Protocol</a>
+      <a href="#integration">Where It Fits</a>
+      <a href="#boundaries">Evidence Limits</a>
+    </nav>
+    <div class="cs-brief-wrap">
+      <span id="cid-conspectus-copy-status" class="cs-status" role="status" aria-live="polite"></span>
+      <a class="cid-btn" data-brief href="./agents.md">Copy setup brief</a>
+    </div>
+  </div>
+</header>
+
+<textarea id="agent-instructions" class="cs-brief-field" hidden readonly aria-label="Conspectus setup brief"># Try Conspectus locally
+
+Follow every changed byte across a leased workspace handoff with signed checkpoints.
+
+- Source: https://github.com/WillBeebe/conspectus
+- Website: https://catena.fyi/conspectus/
+- Collection: https://catena.fyi/
+
+## Run the demo (Go 1.26, Linux openat2 or macOS)
+
+git clone https://github.com/WillBeebe/conspectus.git
+cd conspectus
+go run ./cmd/conspectus demo
+
+## Multi-process handoff
+
+go build -o ./bin/conspectus ./cmd/conspectus
+go run ./examples/handoff ./bin/conspectus
+
+## Verify &amp; test
+
+go mod verify
+go mod tidy -diff
+go vet ./...
+GOOS=darwin go vet ./...
+go test -race ./...</textarea>
+
+<main id="main" tabindex="-1">
+  <section class="cid-hero" aria-labelledby="cid-conspectus-title">
+    <div class="cid-hero-in">
+      <div>
+        <div class="cid-eyebrow">
+          <span class="cid-pill">16 · cōn·spec·tus (view)</span>
+          <span>Companion · The traveling five</span>
+        </div>
+        <h1 id="cid-conspectus-title" class="cid-title" tabindex="-1">The journey of a five</h1>
+        <p class="cid-headline">Who put the 5 at byte 19?</p>
+        <div class="cid-lead">
+          <p>The builder changed <code>retries=3</code> to <code>retries=5</code>. Back then the <code>5</code> lived at byte 8.</p>
+          <p>A reviewer added <code># reviewed</code> and a newline above it. The <code>5</code> moved eleven places. The reviewer never touched it.</p>
+          <p>Conspectus follows that byte back through signed workspace checkpoints, across the handoff and home to the edit that made it.</p>
+        </div>
+        <p class="cid-turn">Rewind the handoff: the person who shifted the character and the person who chose its value are different people.</p>
+        <div class="cs-hero-links">
+          <a class="cid-btn cid-btn-strong" href="#handoff">Inspect the handoff &darr;</a>
+          <a class="cid-btn" href="#protocol">openat2 &amp; limits</a>
+          <a class="cid-btn" href="https://github.com/WillBeebe/conspectus/blob/main/PROTOCOL.md">PROTOCOL.md &nearr;</a>
+        </div>
+      </div>
+
+      <div class="cid-stage-card">
+        <div class="cid-stage-head">
+          <h2>Rewind the handoff</h2>
+          <span class="cid-mono" style="font-size:12px;color:var(--cid-link)">BYTE 19 &harr; BYTE 08</span>
+        </div>
+        <p class="cid-stage-help">Drag between two signed checkpoints. A reviewer added eleven bytes before the 5. The builder chose the value; the reviewer moved it.</p>
+        <div data-cid-mount="conspectus"></div>
+        <noscript>
+          <div class="cid-noscript"><strong>Conspectus — The traveling five:</strong> Rewind the handoff. Drag between two signed checkpoints. A reviewer added eleven bytes before the 5. The builder chose the value; the reviewer moved it. Rewind the handoff: the person who shifted the character and the person who chose its value are different people.</div>
+        </noscript>
+        <div class="cid-device-row">
+          <div class="cid-device-mark" data-cid-device="conspectus"></div>
+          <div class="cid-device-meta"><strong>Byte loupe</strong> · Inspection cursor for checkpoint offsets and range traces. Swaps ink between slate dark and archival light.</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="handoff" class="cs-section" aria-labelledby="cid-conspectus-handoff-hd">
+    <div class="cs-wrap">
+      <p class="cs-kicker">TWO-OPERATOR BYTE TRACE · SIGNED JOURNALS</p>
+      <h2 id="cid-conspectus-handoff-hd" class="cs-h2">Follow byte 19 across an independent handoff.</h2>
+      <p class="cs-sub">
+        Each observer runs on the trusted host outside the worker’s mount, hashes scoped regular files into a signed view, and computes the minimal changed byte interval between checkpoints. Dragging the loupe above or switching below reveals what each checkpoint records.
+      </p>
+
+      <div class="cs-tabs" role="group" aria-label="Checkpoint history view">
+        <button type="button" class="cid-btn" data-cs-tab="reviewer" aria-pressed="true">Attempt 2 · Reviewer (Byte 19)</button>
+        <button type="button" class="cid-btn" data-cs-tab="builder" aria-pressed="false">Attempt 1 · Builder (Byte 8)</button>
+        <button type="button" class="cid-btn" data-cs-tab="negative" aria-pressed="false">Fail-Closed Negative Cases</button>
+      </div>
+
+      <div class="cs-panel" data-cs-panel="reviewer">
+        <div class="cs-ruler-grid">
+          <div class="cs-cell">
+            <h3>Reviewer Checkpoint (Child Journal)</h3>
+            <p>Starts from the builder’s verified terminal view via <code>--parent-journal</code>, <code>--parent-signer</code>, and <code>--parent-head</code>. Inserts 11 bytes (<code># reviewed\n</code>) at offset <code>0</code>.</p>
+          </div>
+          <div class="cs-cell">
+            <h3>Trace Result for Offset 19</h3>
+            <p>Offset <code>19</code> sits outside the reviewer’s insertion range <code>[0, 11)</code>. Conspectus subtracts the +11 byte shift and walks back to parent offset <code>8</code>: <code>agent: builder</code>, 1 byte removed (<code>3</code>), 1 byte inserted (<code>5</code>).</p>
+          </div>
+        </div>
+        <div class="cs-byte-strip" aria-label="Reviewer file bytes 0 to 20">
+          <div class="cs-byte is-shifted"><span>00</span><strong>#</strong></div>
+          <div class="cs-byte is-shifted"><span>01</span><strong>&nbsp;</strong></div>
+          <div class="cs-byte is-shifted"><span>02</span><strong>r</strong></div>
+          <div class="cs-byte is-shifted"><span>03</span><strong>e</strong></div>
+          <div class="cs-byte is-shifted"><span>04</span><strong>v</strong></div>
+          <div class="cs-byte is-shifted"><span>05</span><strong>i</strong></div>
+          <div class="cs-byte is-shifted"><span>06</span><strong>e</strong></div>
+          <div class="cs-byte is-shifted"><span>07</span><strong>w</strong></div>
+          <div class="cs-byte is-shifted"><span>08</span><strong>e</strong></div>
+          <div class="cs-byte is-shifted"><span>09</span><strong>d</strong></div>
+          <div class="cs-byte is-shifted"><span>10</span><strong>\n</strong></div>
+          <div class="cs-byte"><span>11</span><strong>r</strong></div>
+          <div class="cs-byte"><span>12</span><strong>e</strong></div>
+          <div class="cs-byte"><span>13</span><strong>t</strong></div>
+          <div class="cs-byte"><span>14</span><strong>r</strong></div>
+          <div class="cs-byte"><span>15</span><strong>i</strong></div>
+          <div class="cs-byte"><span>16</span><strong>e</strong></div>
+          <div class="cs-byte"><span>17</span><strong>s</strong></div>
+          <div class="cs-byte"><span>18</span><strong>=</strong></div>
+          <div class="cs-byte is-target"><span>19</span><strong>5</strong></div>
+          <div class="cs-byte"><span>20</span><strong>\n</strong></div>
+        </div>
+      </div>
+
+      <div class="cs-panel" data-cs-panel="builder" hidden>
+        <div class="cs-ruler-grid">
+          <div class="cs-cell">
+            <h3>Builder Checkpoint (Parent Journal)</h3>
+            <p>Activated with scoped grant <code>[{"kind":"file","path":"settings","access":"read_write"}]</code>. Initial view records <code>retries=3\n</code> (10 bytes, mode <code>0600</code>).</p>
+          </div>
+          <div class="cs-cell">
+            <h3>Observed Replacement at Offset 8</h3>
+            <p>Stripping the common prefix (<code>retries=</code>) and suffix (<code>\n</code>) isolates exactly 1 removed byte and 1 inserted byte at offset <code>8</code>. Signed under domain <code>conspectus/record/v1</code>.</p>
+          </div>
+        </div>
+        <div class="cs-byte-strip" aria-label="Builder file bytes 0 to 9">
+          <div class="cs-byte"><span>00</span><strong>r</strong></div>
+          <div class="cs-byte"><span>01</span><strong>e</strong></div>
+          <div class="cs-byte"><span>02</span><strong>t</strong></div>
+          <div class="cs-byte"><span>03</span><strong>r</strong></div>
+          <div class="cs-byte"><span>04</span><strong>i</strong></div>
+          <div class="cs-byte"><span>05</span><strong>e</strong></div>
+          <div class="cs-byte"><span>06</span><strong>s</strong></div>
+          <div class="cs-byte"><span>07</span><strong>=</strong></div>
+          <div class="cs-byte is-target"><span>08</span><strong>5</strong></div>
+          <div class="cs-byte"><span>09</span><strong>\n</strong></div>
+        </div>
+      </div>
+
+      <div class="cs-panel" data-cs-panel="negative" hidden>
+        <div class="cs-table-wrap">
+          <table class="cs-table">
+            <thead>
+              <tr>
+                <th>Tamper or Drift Condition</th>
+                <th>Required Observer / Verifier Decision</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>Substituted starting file, changed mode, or reordered scopes</td>
+                <td>Reject parent link immediately (<code>substitution_rejected: true</code>).</td>
+              </tr>
+              <tr>
+                <td>Wrong expected grant digest, unknown signer, or stale terminal head</td>
+                <td>Withhold acceptance; offline <code>verify</code> fails closed.</td>
+              </tr>
+              <tr>
+                <td>Removed intermediate checkpoint, truncated JSONL, or reordered records</td>
+                <td>Head chain (<code>conspectus/head/v1</code>) breaks; reject journal.</td>
+              </tr>
+              <tr>
+                <td>Symlink, multiply linked regular file, special file, or read-only write</td>
+                <td>Capture fails closed via Linux <code>openat2</code> / POSIX path confinement.</td>
+              </tr>
+              <tr>
+                <td>Signed <code>failed</code>, <code>cancelled</code>, or activation with no terminal record</td>
+                <td>Authentic journal, but withhold task acceptance (require <code>event == "complete"</code>).</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div style="margin-top:24px">
+        <p class="cs-kicker">CLI &amp; TWO-HOST WORKFLOW</p>
+        <div class="cs-tabs" role="group" aria-label="CLI walkthrough commands">
+          <button type="button" class="cid-btn" data-cs-cmd="demo" aria-pressed="true">1 · Local Demo</button>
+          <button type="button" class="cid-btn" data-cs-cmd="transfer" aria-pressed="false">2 · Two-Host Send / Receive</button>
+          <button type="button" class="cid-btn" data-cs-cmd="verify" aria-pressed="false">3 · Observe, Verify &amp; Trace</button>
+          <button type="button" class="cid-btn" data-cs-cmd="nectere" aria-pressed="false">4 · Nectere Integration</button>
+        </div>
+
+        <pre class="cs-code" data-cs-cmd-panel="demo">git clone https://github.com/WillBeebe/conspectus.git
+cd conspectus
+go run ./cmd/conspectus demo
+
+# Run the separate-process handoff example (wrong grant, stale head, truncated log checks)
+go build -o ./bin/conspectus ./cmd/conspectus
+go run ./examples/handoff ./bin/conspectus</pre>
+
+        <pre class="cs-code" data-cs-cmd-panel="transfer" hidden># Builder host: emits settings + builder.jsonl; share SIGNER and HEAD out of band
+go run ./examples/handoff ./bin/conspectus --send ./transfer
+
+# Reviewer host: restores 0600 mode and verifies parent grant &amp; view before editing
+go run ./examples/handoff ./bin/conspectus --receive ./transfer \
+  --signer "$SIGNER" --head "$HEAD"</pre>
+
+        <pre class="cs-code" data-cs-cmd-panel="verify" hidden>umask 077
+state="$HOME/.local/state/conspectus"
+install -d -m 700 "$state"
+./bin/conspectus keygen --key "$state/observer.key"
+
+./bin/conspectus observe --key "$state/observer.key" \
+  --journal "$state/attempt-1.jsonl" --root "$WORKSPACE"
+
+./bin/conspectus verify --journal "$JOURNAL" --signer "$SIGNER" \
+  --head "$HEAD" --grant "$GRANT" --root "$WORKSPACE"
+
+./bin/conspectus trace --journal "$JOURNAL" --signer "$SIGNER" \
+  --head "$HEAD" --grant "$GRANT" --path settings --offset 8</pre>
+
+        <pre class="cs-code" data-cs-cmd-panel="nectere" hidden># From a conspectus checkout alongside a Nectere main checkout
+observer="$(pwd -P)/bin/conspectus"
+GOWORK=off NECTERE_TEST_CONSPECTUS_BIN="$observer" \
+  go -C ../nectere test -race -count=1 -run '^TestConspectus' ./internal/engine</pre>
+      </div>
+    </div>
+  </section>
+
+  <section id="protocol" class="cs-section" aria-labelledby="cid-conspectus-proto-hd">
+    <div class="cs-wrap">
+      <p class="cs-kicker">LINUX OPENAT2 · MACOS · OPERATOR PROTOCOL V1</p>
+      <h2 id="cid-conspectus-proto-hd" class="cs-h2">Bounded scans, single dependency, domain-separated Ed25519.</h2>
+      <p class="cs-sub">
+        Built with Go 1.26 and a single external dependency (<code>golang.org/x/sys</code>). On Linux, capture resolves paths inside the workspace root with <code>openat2</code> to reject symlink escapes, hardlinks, and special files. Every journal envelope is compact JSON ending in one LF with domain-separated signatures and SHA-256 heads.
+      </p>
+
+      <div class="cs-metrics">
+        <div class="cs-metric">
+          <span class="cs-metric-val">1,024</span>
+          <span class="cs-metric-lbl">Max literal scopes per scan (<code>file</code>, <code>directory</code>, <code>repo</code>)</span>
+        </div>
+        <div class="cs-metric">
+          <span class="cs-metric-val">16,384</span>
+          <span class="cs-metric-lbl">Max entries including directories per checkpoint</span>
+        </div>
+        <div class="cs-metric">
+          <span class="cs-metric-val">64 MiB</span>
+          <span class="cs-metric-lbl">Max scanned file bytes &amp; max journal file size</span>
+        </div>
+        <div class="cs-metric">
+          <span class="cs-metric-val">4,096</span>
+          <span class="cs-metric-lbl">Max signed records per journal (1 MiB max request line)</span>
+        </div>
+      </div>
+
+      <div class="cs-table-wrap">
+        <table class="cs-table">
+          <thead>
+            <tr>
+              <th>Domain Separator (NUL-terminated)</th>
+              <th>Primitive</th>
+              <th>Coverage</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><code>conspectus/record/v1</code></td>
+              <td>Ed25519</td>
+              <td>Signs each compact JSON record (activation binding, optional parent pin, initial manifest, or ordered file changes).</td>
+            </tr>
+            <tr>
+              <td><code>conspectus/head/v1</code></td>
+              <td>SHA-256</td>
+              <td>Hashes each complete encoded envelope (excluding trailing LF); the next record commits this digest in <code>previous</code>.</td>
+            </tr>
+            <tr>
+              <td><code>conspectus/view/v1</code></td>
+              <td>SHA-256</td>
+              <td>Hashes the sorted JSON array of regular file descriptors (path, permission bits, length, plain SHA-256 of bytes).</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <section id="integration" class="cs-section" aria-labelledby="cid-conspectus-fit-hd">
+    <div class="cs-wrap">
+      <p class="cs-kicker">CATENA ARCHITECTURE · WHERE IT FITS</p>
+      <h2 id="cid-conspectus-fit-hd" class="cs-h2">Observation stays outside the worker’s authority.</h2>
+      <p class="cs-sub">
+        Conspectus works standalone as a CLI or opt-in on Nectere’s main branch alongside Fabrica strict grants and Nexum signed handoffs.
+      </p>
+
+      <div class="cs-table-wrap">
+        <table class="cs-table">
+          <thead>
+            <tr>
+              <th>Component</th>
+              <th>Responsibility</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><a href="https://fabrica.fyi/"><strong>Fabrica</strong></a></td>
+              <td>Admits a request against compute capacity, workspace permissions, and model budgets.</td>
+            </tr>
+            <tr>
+              <td><a href="https://nectere.fyi/"><strong>Nectere</strong></a></td>
+              <td>Mounts permitted paths for a Linux lease worker; with observation enabled, waits for activation and verifies the final journal before accepting a result.</td>
+            </tr>
+            <tr>
+              <td><a href="https://nexum.fyi/"><strong>Nexum</strong></a></td>
+              <td>Binds the task and worker grant to a signed handoff; Nectere records the observer’s public key and terminal digest in its assessment.</td>
+            </tr>
+            <tr>
+              <td><strong>Conspectus</strong></td>
+              <td>Observes scoped regular files, signs ordered checkpoints, and verifies the resulting evidence offline without holding worker keys.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <section id="boundaries" class="cs-section" aria-labelledby="cid-conspectus-bounds-hd">
+    <div class="cs-wrap">
+      <p class="cs-kicker">HONEST BOUNDARIES · WHAT THE EVIDENCE SAYS</p>
+      <h2 id="cid-conspectus-bounds-hd" class="cs-h2">Exact claims, explicit limits.</h2>
+      <ul class="cs-list">
+        <li><strong>Grants state permission, not reads:</strong> A signature identifies the observer’s key, not which process wrote a byte or whether a worker read a file.</li>
+        <li><strong>Regular-file snapshots only:</strong> Covers paths, permission bits, lengths, and SHA-256 digests. Empty directories, timestamps, xattrs, ownership, and changes reverted between scans are outside the view.</li>
+        <li><strong>Single interval per changed file:</strong> Common prefix/suffix trimming finds one replacement interval; two edits in the same file can span unchanged bytes between them.</li>
+        <li><strong>Protect journals and reference pins:</strong> Paths, lengths, and digests can disclose information. Raw file bytes stay in memory and are omitted from the journal; verifiers need original bytes to inspect the actual diff.</li>
+        <li><strong>Independent channel for trust pins:</strong> Retain the expected public signer and terminal head independently of the log. Replacing both journal and pins allows substitution.</li>
+      </ul>
+    </div>
+  </section>
+</main>
+
+<footer class="cs-footer">
+  <div class="cs-wrap cs-footer-in">
+    <div style="display:flex;align-items:center;gap:14px">
+      <div class="cid-device-mark" data-cid-device="conspectus"></div>
+      <div>
+        <strong style="color:var(--cid-ink)">16 · Conspectus</strong> — Experimental workspace checkpoint observer · Apache-2.0.<br>
+        Format and CLI remain experimental without an independent third-party security audit.
+      </div>
+    </div>
+    <div class="cs-footer-links">
+      <a href="./agents.md">agents.md</a>
+      <a href="https://github.com/WillBeebe/conspectus/blob/main/PROTOCOL.md">PROTOCOL.md</a>
+      <a href="https://github.com/WillBeebe/conspectus/blob/main/EXPERIMENT.md">EXPERIMENT.md</a>
+      <a href="https://catena.fyi/">Catena 1.0</a>
+      <a href="https://catena.fyi/atlas.html#atlas-identities">19 Identities</a>
+    </div>
+  </div>
+</footer>
+</body>
+</html>

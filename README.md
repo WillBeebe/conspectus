@@ -1,15 +1,17 @@
 <p align="center">
-  <strong>◇</strong>
+  <img src="assets/logo.svg" width="72" height="72" alt="Conspectus" />
 </p>
 
 <h1 align="center">Conspectus</h1>
 
 <p align="center">
-  <em>con·spec·tus</em> (Lat. “view”) — <strong>Follow every changed byte across a leased workspace handoff.</strong><br />
-  Signed checkpoint observer for workspace grants across <a href="https://catena.fyi/#collection">Catena</a>, <a href="https://fabrica.fyi/">Fabrica</a>, <a href="https://nectere.fyi/">Nectere</a>, and <a href="https://nexum.fyi/">Nexum</a>.
+  <em>cōn·spec·tus</em> (Lat. “view”) — <strong>The traveling five · Who put the 5 at byte 19?</strong><br />
+  Signed checkpoint observer for leased workspace handoffs across <a href="https://catena.fyi/#collection">Catena</a>, <a href="https://fabrica.fyi/">Fabrica</a>, <a href="https://nectere.fyi/">Nectere</a>, and <a href="https://nexum.fyi/">Nexum</a>.
 </p>
 
 <p align="center">
+  <a href="https://catena.fyi/conspectus/">Website</a> ·
+  <a href="site/agents.md">Agent Brief</a> ·
   <a href="https://catena.fyi/engineering.html">Blueprints</a> ·
   <a href="EXPERIMENT.md">Experiment Status</a> ·
   <a href="PROTOCOL.md">Operator Protocol</a> ·
@@ -19,12 +21,23 @@
   <a href="https://fari.fyi/">Fari</a>
 </p>
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/stack-dark.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/stack-light.svg" />
+    <img src="assets/stack-dark.svg" width="840" alt="Conspectus dark header plate: The traveling five — steel byte ruler and acid-lime inspection loupe tracking 5" />
+  </picture>
+</p>
+
 ---
+
+> **Who put the 5 at byte 19?**
+> The builder changed `retries=3` to `retries=5`. Back then the `5` lived at byte 8. A reviewer added `# reviewed` and a newline above it. The `5` moved eleven places. The reviewer never touched it. Conspectus follows that byte back through signed workspace checkpoints, across the handoff and home to the edit that made it.
 
 Conspectus lets a second operator check what changed in a leased workspace and follow a byte across a handoff.
 
 > [!NOTE]
-> **Experiment** · **[Apache-2.0](LICENSE)** · Go `1.26` on Linux (`openat2`) or macOS; multi-process handoff example backed by Go and Fari 4 policies. Currently has no standalone website (tracked in [catena.fyi/#collection](https://catena.fyi/#collection)). Format and CLI remain experimental without an independent third-party audit.
+> **Experiment** · **[Apache-2.0](LICENSE)** · Go `1.26` on Linux (`openat2`) or macOS (`1` external dep: `golang.org/x/sys`); multi-process handoff example backed by Go and Fari 4 policies. Standalone static showcase lives in [`site/`](site/) (tracked in [catena.fyi/#collection](https://catena.fyi/#collection)). Format and CLI remain experimental without an independent third-party audit.
 
 A builder changes `retries=3` to `retries=5`. A reviewer on a separate copy inserts `# reviewed` and a newline at the top. Byte 19 of the final file now holds the digit. With both signed journals, Conspectus traces that byte back to the builder's replacement at byte 8. If the reviewer starts with a different file, the handoff fails.
 

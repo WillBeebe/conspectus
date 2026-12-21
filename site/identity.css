@@ -1,0 +1,886 @@
+/* Catena 1.0 bespoke world stylesheet — 16 Conspectus (The traveling five) */
+/* Signature polarity: dark. Zero external fonts, zero imports. */
+
+[data-world="conspectus"] {
+  --cid-bg: #152026;
+  --cid-surface: #1c2b33;
+  --cid-surface-alt: #243742;
+  --cid-ink: #f9f3e5;
+  --cid-ink-muted: #9bb4b4;
+  --cid-accent: #e3ff67;
+  --cid-accent-2: #9bb4b4;
+  --cid-accent-ink: #152026;
+  --cid-link: #e3ff67;
+  --cid-highlight: #e3ff67;
+  --cid-border: #324954;
+  --cid-border-strong: #e3ff67;
+  --bg: #152026;
+  --bg-canvas: #152026;
+  --bg-panel: #1c2b33;
+  --bg-card: #1c2b33;
+  --bg-sec: #243742;
+  --surface: #1c2b33;
+  --paper: #152026;
+  --fg: #f9f3e5;
+  --fg-dim: #9bb4b4;
+  --fg-mute: #9bb4b4;
+  --ink: #f9f3e5;
+  --ink-dim: #9bb4b4;
+  --ink-mute: #9bb4b4;
+  --accent: #e3ff67;
+  --second: #9bb4b4;
+  --line: #324954;
+  --line-hi: #e3ff67;
+  --border: #324954;
+  --cid-font-display: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Courier New', monospace;
+  --cid-font-body: 'Adwaita Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, Helvetica, sans-serif;
+  --cid-font-mono: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Courier New', monospace;
+  --cid-display-weight: 700;
+  --cid-display-style: normal;
+  --cid-display-tracking: -0.03em;
+  background-color: var(--cid-bg);
+  color: var(--cid-ink);
+  font-family: var(--cid-font-body);
+  min-height: 100%;
+}
+
+:where(:root[data-theme="light"]) [data-world="conspectus"]:not([data-world-mode="native"]),
+[data-world="conspectus"][data-theme="light"]:not([data-world-mode="native"]),
+[data-world="conspectus"][data-world-mode="alt"] {
+  --cid-bg: #f3f6f4;
+  --cid-surface: #ffffff;
+  --cid-surface-alt: #e3ece9;
+  --cid-ink: #152026;
+  --cid-ink-muted: #455e63;
+  --cid-accent: #4d6b00;
+  --cid-accent-2: #28585e;
+  --cid-accent-ink: #ffffff;
+  --cid-link: #3f5900;
+  --cid-highlight: #4d6b00;
+  --cid-border: #bdd0cd;
+  --cid-border-strong: #152026;
+  --bg: #f3f6f4;
+  --bg-canvas: #f3f6f4;
+  --bg-panel: #ffffff;
+  --bg-card: #ffffff;
+  --bg-sec: #e3ece9;
+  --surface: #ffffff;
+  --paper: #f3f6f4;
+  --fg: #152026;
+  --fg-dim: #455e63;
+  --fg-mute: #455e63;
+  --ink: #152026;
+  --ink-dim: #455e63;
+  --ink-mute: #455e63;
+  --accent: #4d6b00;
+  --second: #28585e;
+  --line: #bdd0cd;
+  --line-hi: #152026;
+  --border: #bdd0cd;
+}
+
+[data-world="conspectus"][data-world-mode="native"] {
+  --cid-bg: #152026;
+  --cid-surface: #1c2b33;
+  --cid-surface-alt: #243742;
+  --cid-ink: #f9f3e5;
+  --cid-ink-muted: #9bb4b4;
+  --cid-accent: #e3ff67;
+  --cid-accent-2: #9bb4b4;
+  --cid-accent-ink: #152026;
+  --cid-link: #e3ff67;
+  --cid-highlight: #e3ff67;
+  --cid-border: #324954;
+  --cid-border-strong: #e3ff67;
+  --bg: #152026;
+  --bg-canvas: #152026;
+  --bg-panel: #1c2b33;
+  --bg-card: #1c2b33;
+  --bg-sec: #243742;
+  --surface: #1c2b33;
+  --paper: #152026;
+  --fg: #f9f3e5;
+  --fg-dim: #9bb4b4;
+  --fg-mute: #9bb4b4;
+  --ink: #f9f3e5;
+  --ink-dim: #9bb4b4;
+  --ink-mute: #9bb4b4;
+  --accent: #e3ff67;
+  --second: #9bb4b4;
+  --line: #324954;
+  --line-hi: #e3ff67;
+  --border: #324954;
+}
+
+[data-world="conspectus"][data-world-mode="alt"] {
+  --cid-bg: #f3f6f4;
+  --cid-surface: #ffffff;
+  --cid-surface-alt: #e3ece9;
+  --cid-ink: #152026;
+  --cid-ink-muted: #455e63;
+  --cid-accent: #4d6b00;
+  --cid-accent-2: #28585e;
+  --cid-accent-ink: #ffffff;
+  --cid-link: #3f5900;
+  --cid-highlight: #4d6b00;
+  --cid-border: #bdd0cd;
+  --cid-border-strong: #152026;
+  --bg: #f3f6f4;
+  --bg-canvas: #f3f6f4;
+  --bg-panel: #ffffff;
+  --bg-card: #ffffff;
+  --bg-sec: #e3ece9;
+  --surface: #ffffff;
+  --paper: #f3f6f4;
+  --fg: #152026;
+  --fg-dim: #455e63;
+  --fg-mute: #455e63;
+  --ink: #152026;
+  --ink-dim: #455e63;
+  --ink-mute: #455e63;
+  --accent: #4d6b00;
+  --second: #28585e;
+  --line: #bdd0cd;
+  --line-hi: #152026;
+  --border: #bdd0cd;
+}
+
+[data-world="conspectus"] h1,
+[data-world="conspectus"] h2,
+[data-world="conspectus"] .cid-title {
+  font-family: var(--cid-font-display);
+  font-weight: var(--cid-display-weight);
+  font-style: var(--cid-display-style);
+  letter-spacing: var(--cid-display-tracking);
+  color: var(--cid-ink);
+}
+
+[data-world="conspectus"] code,
+[data-world="conspectus"] pre,
+[data-world="conspectus"] .mono,
+[data-world="conspectus"] .cid-mono {
+  font-family: var(--cid-font-mono);
+}
+
+[data-world="conspectus"] a {
+  color: var(--cid-link);
+}
+
+[data-world="conspectus"] a:focus-visible,
+[data-world="conspectus"] button:focus-visible,
+[data-world="conspectus"] input:focus-visible,
+[data-world="conspectus"] select:focus-visible {
+  outline: 3px solid var(--cid-highlight);
+  outline-offset: 3px;
+}
+
+[data-world="conspectus"] .cid-hero {
+  background: var(--cid-bg);
+  color: var(--cid-ink);
+  padding: clamp(24px, 3.8vw, 52px) clamp(16px, 3vw, 40px);
+  border-bottom: 1px solid var(--cid-border);
+}
+
+[data-world="conspectus"] .cid-hero-in {
+  max-width: 1280px;
+  margin: 0 auto;
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 1.25fr);
+  gap: clamp(20px, 3.2vw, 48px);
+  align-items: start;
+}
+
+[data-world="conspectus"] .cid-eyebrow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 12px;
+  font-family: var(--cid-font-mono);
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--cid-ink-muted);
+}
+
+[data-world="conspectus"] .cid-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--cid-border-strong);
+  background: var(--cid-surface-alt);
+  color: var(--cid-ink);
+  font-weight: 700;
+}
+
+[data-world="conspectus"] .cid-title {
+  margin: 0 0 14px;
+  font-size: clamp(30px, 4.2vw, 56px);
+  line-height: 1.04;
+}
+
+[data-world="conspectus"] .cid-headline {
+  margin: 0 0 14px;
+  font-family: var(--cid-font-display);
+  font-size: clamp(19px, 2vw, 25px);
+  line-height: 1.28;
+  color: var(--cid-ink);
+}
+
+[data-world="conspectus"] .cid-lead {
+  display: grid;
+  gap: 10px;
+  margin: 0 0 18px;
+  max-width: 58ch;
+  font-size: 15.5px;
+  line-height: 1.58;
+  color: var(--cid-ink-muted);
+}
+
+[data-world="conspectus"] .cid-lead p {
+  margin: 0;
+}
+
+[data-world="conspectus"] .cid-turn {
+  margin: 0 0 18px;
+  padding: 12px 15px;
+  border-left: 3px solid var(--cid-accent);
+  background: var(--cid-surface);
+  color: var(--cid-ink);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+[data-world="conspectus"] .cid-stage-card {
+  background: var(--cid-surface);
+  border: 1px solid var(--cid-border);
+  border-radius: 12px;
+  padding: 16px;
+}
+
+[data-world="conspectus"] .cid-stage-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+
+[data-world="conspectus"] .cid-stage-head h2 {
+  margin: 0;
+  font-size: 18px;
+  line-height: 1.25;
+}
+
+[data-world="conspectus"] .cid-stage-help {
+  margin: 0 0 12px;
+  font-size: 13.5px;
+  line-height: 1.48;
+  color: var(--cid-ink-muted);
+}
+
+[data-world="conspectus"] .cid-stage {
+  width: 100%;
+  overflow: hidden;
+  border-radius: 8px;
+  border: 1px solid var(--cid-border);
+  user-select: none;
+  touch-action: pan-y;
+  cursor: pointer;
+}
+
+[data-world="conspectus"] .cid-stage.cid-drag {
+  cursor: ew-resize;
+}
+
+[data-world="conspectus"] .cid-stage.cid-hold {
+  touch-action: none;
+}
+
+[data-world="conspectus"] .cid-stage svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 5 / 3;
+}
+
+[data-world="conspectus"] .cid-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+[data-world="conspectus"] .cid-btn {
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 0 15px;
+  border: 1.5px solid var(--cid-border-strong);
+  border-radius: 7px;
+  background: var(--cid-surface-alt);
+  color: var(--cid-ink);
+  font-family: var(--cid-font-body);
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+[data-world="conspectus"] .cid-btn:hover {
+  border-color: var(--cid-accent);
+  background: var(--cid-bg);
+}
+
+[data-world="conspectus"] .cid-btn[aria-pressed="true"],
+[data-world="conspectus"] .cid-btn.cid-btn-strong {
+  background: var(--cid-accent);
+  color: var(--cid-accent-ink);
+  border-color: var(--cid-accent);
+}
+
+[data-world="conspectus"] .cid-btn-reset {
+  margin-left: auto;
+  border-style: dashed;
+  background: transparent;
+}
+
+[data-world="conspectus"] .cid-slider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 44px;
+  font-size: 14px;
+  color: var(--cid-ink);
+}
+
+[data-world="conspectus"] .cid-slider input {
+  flex: 1;
+  min-width: 100px;
+  height: 44px;
+  accent-color: var(--cid-accent);
+  cursor: ew-resize;
+}
+
+[data-world="conspectus"] .cid-slider output {
+  font-family: var(--cid-font-mono);
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--cid-link);
+  white-space: nowrap;
+}
+
+[data-world="conspectus"] .cid-reply {
+  margin: 14px 0 0;
+  padding: 12px 14px;
+  border-radius: 8px;
+  background: var(--cid-surface-alt);
+  border: 1px solid var(--cid-border);
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--cid-ink);
+}
+
+[data-world="conspectus"] .cid-disclosure {
+  margin: 10px 0 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--cid-ink-muted);
+}
+
+[data-world="conspectus"] .cid-device-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--cid-border);
+}
+
+[data-world="conspectus"] .cid-device-mark {
+  flex: 0 0 auto;
+  width: 68px;
+}
+
+[data-world="conspectus"] .cid-device-mark svg {
+  display: block;
+  width: 68px;
+  height: auto;
+}
+
+[data-world="conspectus"] .cid-device-meta {
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--cid-ink-muted);
+}
+
+[data-world="conspectus"] .cid-device-meta strong {
+  color: var(--cid-ink);
+}
+
+[data-world="conspectus"] .cid-noscript {
+  margin-top: 12px;
+  padding: 12px 14px;
+  border: 1px dashed var(--cid-border-strong);
+  border-radius: 8px;
+  background: var(--cid-surface-alt);
+  color: var(--cid-ink);
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+
+/* Harmonize host site sections inside [data-world] without overriding .bp-sheet blueprints */
+[data-world="conspectus"] .card,
+[data-world="conspectus"] .panel,
+[data-world="conspectus"] .box,
+[data-world="conspectus"] pre {
+  background-color: var(--cid-surface);
+  border-color: var(--cid-border);
+  color: var(--cid-ink);
+}
+
+[data-world="conspectus"] {
+  background-image:
+    repeating-linear-gradient(90deg, rgba(155, 180, 180, 0.08) 0 1px, transparent 1px 20px);
+}
+[data-world="conspectus"] .cid-stage-card {
+  border: 2px solid var(--cid-accent);
+  border-radius: 6px;
+}
+
+/* Standalone 16 Conspectus site layout (self-contained system typography) */
+*, *::before, *::after {
+  box-sizing: border-box;
+  min-width: 0;
+}
+
+html, body {
+  margin: 0;
+  padding: 0;
+  min-height: 100%;
+  background: var(--cid-bg, #152026);
+  color: var(--cid-ink, #f9f3e5);
+  -webkit-font-smoothing: antialiased;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+[data-world="conspectus"] .cs-skip {
+  position: fixed;
+  top: -64px;
+  left: 16px;
+  z-index: 100;
+  padding: 10px 14px;
+  border-radius: 6px;
+  background: var(--cid-accent);
+  color: var(--cid-accent-ink);
+  font-weight: 700;
+  text-decoration: none;
+}
+
+[data-world="conspectus"] .cs-skip:focus {
+  top: 12px;
+}
+
+[data-world="conspectus"] .cs-wrap {
+  max-width: 1220px;
+  margin: 0 auto;
+  padding: 0 clamp(16px, 3vw, 32px);
+}
+
+[data-world="conspectus"] .cs-rail {
+  border-bottom: 1px solid var(--cid-border);
+  background: var(--cid-surface);
+  font-family: var(--cid-font-mono);
+  font-size: 12px;
+}
+
+[data-world="conspectus"] .cs-rail-in {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 14px;
+  padding-top: 6px;
+  padding-bottom: 6px;
+}
+
+[data-world="conspectus"] .cs-rail-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+}
+
+[data-world="conspectus"] .cs-rail a {
+  color: var(--cid-ink-muted);
+  text-decoration: none;
+  padding: 6px 2px;
+  white-space: nowrap;
+}
+
+[data-world="conspectus"] .cs-rail a:hover,
+[data-world="conspectus"] .cs-rail a.is-home {
+  color: var(--cid-ink);
+}
+
+[data-world="conspectus"] .cs-rail a.is-home {
+  font-weight: 700;
+}
+
+[data-world="conspectus"] .cs-toggle {
+  min-height: 36px;
+  padding: 4px 12px;
+  border: 1px solid var(--cid-border-strong);
+  border-radius: 6px;
+  background: var(--cid-surface-alt);
+  color: var(--cid-ink);
+  font-family: var(--cid-font-mono);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+[data-world="conspectus"] .cs-toggle:hover {
+  background: var(--cid-accent);
+  color: var(--cid-accent-ink);
+}
+
+[data-world="conspectus"] .cs-header {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  border-bottom: 1px solid var(--cid-border);
+  background: var(--cid-bg);
+}
+
+[data-world="conspectus"] .cs-header-in {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 18px;
+  padding-top: 10px;
+  padding-bottom: 10px;
+}
+
+[data-world="conspectus"] .cs-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--cid-ink);
+  text-decoration: none;
+  font-family: var(--cid-font-mono);
+  font-weight: 700;
+  font-size: 16px;
+  letter-spacing: -0.02em;
+}
+
+[data-world="conspectus"] .cs-badge {
+  padding: 2px 8px;
+  border-radius: 4px;
+  border: 1px solid var(--cid-border);
+  background: var(--cid-surface-alt);
+  color: var(--cid-link);
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+[data-world="conspectus"] .cs-nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 14px;
+  font-family: var(--cid-font-mono);
+  font-size: 13px;
+}
+
+[data-world="conspectus"] .cs-nav a {
+  color: var(--cid-ink-muted);
+  text-decoration: none;
+  padding: 8px 4px;
+}
+
+[data-world="conspectus"] .cs-nav a:hover {
+  color: var(--cid-link);
+}
+
+[data-world="conspectus"] .cs-brief-wrap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+[data-world="conspectus"] .cs-status {
+  font-family: var(--cid-font-mono);
+  font-size: 12px;
+  color: var(--cid-link);
+}
+
+[data-world="conspectus"] .cs-hero-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+[data-world="conspectus"] .cs-section {
+  padding: clamp(28px, 4vw, 48px) 0;
+  border-bottom: 1px solid var(--cid-border);
+}
+
+[data-world="conspectus"] .cs-kicker {
+  font-family: var(--cid-font-mono);
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--cid-link);
+  margin: 0 0 8px;
+}
+
+[data-world="conspectus"] .cs-h2 {
+  margin: 0 0 12px;
+  font-size: clamp(22px, 2.8vw, 32px);
+  line-height: 1.15;
+}
+
+[data-world="conspectus"] .cs-sub {
+  margin: 0 0 20px;
+  max-width: 70ch;
+  font-size: 15px;
+  line-height: 1.58;
+  color: var(--cid-ink-muted);
+}
+
+[data-world="conspectus"] .cs-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+[data-world="conspectus"] .cs-panel {
+  border: 1px solid var(--cid-border);
+  border-radius: 8px;
+  background: var(--cid-surface);
+  padding: 20px;
+}
+
+[data-world="conspectus"] .cs-ruler-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 16px;
+  margin-bottom: 18px;
+}
+
+[data-world="conspectus"] .cs-cell {
+  border: 1px solid var(--cid-border);
+  border-radius: 6px;
+  background: var(--cid-surface-alt);
+  padding: 14px 16px;
+}
+
+[data-world="conspectus"] .cs-cell h3 {
+  margin: 0 0 8px;
+  font-family: var(--cid-font-mono);
+  font-size: 14px;
+  color: var(--cid-link);
+}
+
+[data-world="conspectus"] .cs-cell p {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--cid-ink);
+}
+
+[data-world="conspectus"] .cs-byte-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 12px 0;
+  font-family: var(--cid-font-mono);
+  font-size: 13px;
+}
+
+[data-world="conspectus"] .cs-byte {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 34px;
+  padding: 4px 5px;
+  border: 1px solid var(--cid-border);
+  border-radius: 4px;
+  background: var(--cid-bg);
+}
+
+[data-world="conspectus"] .cs-byte span {
+  font-size: 12px;
+  color: var(--cid-ink-muted);
+}
+
+[data-world="conspectus"] .cs-byte strong {
+  font-size: 15px;
+  color: var(--cid-ink);
+}
+
+[data-world="conspectus"] .cs-byte.is-shifted {
+  border-color: var(--cid-border-strong);
+  background: var(--cid-surface-alt);
+}
+
+[data-world="conspectus"] .cs-byte.is-target {
+  border-color: var(--cid-accent);
+  background: var(--cid-accent);
+}
+
+[data-world="conspectus"] .cs-byte.is-target span,
+[data-world="conspectus"] .cs-byte.is-target strong {
+  color: var(--cid-accent-ink);
+}
+
+[data-world="conspectus"] .cs-code {
+  margin: 12px 0 0;
+  padding: 14px 16px;
+  border: 1px solid var(--cid-border);
+  border-radius: 6px;
+  background: var(--cid-bg);
+  color: var(--cid-ink);
+  font-family: var(--cid-font-mono);
+  font-size: 13px;
+  line-height: 1.55;
+  overflow-x: auto;
+}
+
+[data-world="conspectus"] .cs-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 12px;
+  margin-bottom: 18px;
+}
+
+[data-world="conspectus"] .cs-metric {
+  border: 1px solid var(--cid-border);
+  border-radius: 6px;
+  background: var(--cid-surface);
+  padding: 14px 16px;
+}
+
+[data-world="conspectus"] .cs-metric-val {
+  display: block;
+  font-family: var(--cid-font-mono);
+  font-size: 22px;
+  font-weight: 700;
+  color: var(--cid-link);
+}
+
+[data-world="conspectus"] .cs-metric-lbl {
+  display: block;
+  margin-top: 4px;
+  font-size: 13px;
+  color: var(--cid-ink-muted);
+}
+
+[data-world="conspectus"] .cs-table-wrap {
+  overflow-x: auto;
+  border: 1px solid var(--cid-border);
+  border-radius: 8px;
+  background: var(--cid-surface);
+}
+
+[data-world="conspectus"] .cs-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+[data-world="conspectus"] .cs-table th,
+[data-world="conspectus"] .cs-table td {
+  text-align: left;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--cid-border);
+  vertical-align: top;
+}
+
+[data-world="conspectus"] .cs-table th {
+  font-family: var(--cid-font-mono);
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--cid-ink-muted);
+  background: var(--cid-surface-alt);
+}
+
+[data-world="conspectus"] .cs-table tr:last-child td {
+  border-bottom: none;
+}
+
+[data-world="conspectus"] .cs-list {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+[data-world="conspectus"] .cs-list li {
+  padding: 12px 16px;
+  border-left: 3px solid var(--cid-accent);
+  border-radius: 4px;
+  background: var(--cid-surface);
+  font-size: 14.5px;
+  line-height: 1.55;
+  color: var(--cid-ink);
+}
+
+[data-world="conspectus"] .cs-footer {
+  padding: 28px 0 40px;
+  font-size: 13px;
+  color: var(--cid-ink-muted);
+}
+
+[data-world="conspectus"] .cs-footer-in {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+[data-world="conspectus"] .cs-footer-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  font-family: var(--cid-font-mono);
+}
+
+[data-world="conspectus"] .cs-brief-field {
+  position: absolute;
+  left: -9999px;
+}
+
+@media (max-width: 960px) {
+  [data-world="conspectus"] .cid-hero-in {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-world="conspectus"] *,
+  [data-world="conspectus"] *::before,
+  [data-world="conspectus"] *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
