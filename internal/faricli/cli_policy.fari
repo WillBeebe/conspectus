@@ -1,0 +1,508 @@
+fari 5
+
+export application faricli
+
+profile
+  name "conspectus_faricli"
+  max_loop_steps 8388608
+  max_alloc_bytes 67108864
+  max_call_depth 32
+  allow_float64 false
+  require_serializable_checkpoints true
+end
+
+export record CliCheckF5
+  ok: Bool
+  error_msg: Utf8<0, 512>
+end
+
+export record WriteMetaF5
+  ok: Bool
+  error_msg: Utf8<0, 256>
+  version: Int64
+  sequence: Int64
+  next_stopped: Bool
+  use_files: Bool
+end
+
+export record DemoStepPlanF5
+  agent: Utf8<0, 32>
+  session: Utf8<0, 32>
+  scope_kind: Utf8<0, 16>
+  scope_path: Utf8<0, 64>
+  scope_access: Utf8<0, 16>
+  initial_content: Utf8<0, 64>
+  updated_content: Utf8<0, 64>
+  tamper_content: Utf8<0, 64>
+  expected_trace_agent: Utf8<0, 32>
+  expected_trace_offset: Int64
+end
+
+export record ActionPlanF5
+  valid: Bool
+  is_help: Bool
+  is_demo: Bool
+  need_key_flag: Bool
+  need_journal_flag: Bool
+  need_src_flags: Bool
+  need_parent_flags: Bool
+  need_root_flag: Bool
+  error_msg: Utf8<0, 512>
+end
+
+export record CaptureEntryCheckInF5
+  entries: Int64
+  max_entries: Int64
+  path_bytes: Int64
+  max_path_bytes: Int64
+  is_root_dot: Bool
+  valid_rel: Bool
+end
+
+export record CaptureFileStatInF5
+  is_dir: Bool
+  is_reg: Bool
+  grant_kind: Utf8<0, 32>
+  nlink: UInt64
+  file_size: Int64
+  remaining_bytes: Int64
+end
+
+export record CaptureFileStatOutF5
+  ok: Bool
+  error_msg: Utf8<0, 256>
+  want_dir: Bool
+  check_repo_git: Bool
+end
+
+export record PostParseActionF5
+  ok: Bool
+  error_msg: Utf8<0, 128>
+  is_keygen: Bool
+  is_observe: Bool
+  is_trace: Bool
+  is_verify: Bool
+end
+
+pure fn cat4096(a: Utf8<0, 4096>, b: Utf8<0, 4096>) -> Utf8<0, 4096>
+  let r: Result<Utf8<0, 4096>, Unit> = a.concat(b)
+  match r Ok(v) -> v Err(_) -> a end
+end
+
+pure fn conspectus_cli_inside_root(root: Utf8<0, 4096>, p: Utf8<0, 4096>) -> Bool
+  str_eq(p, root) || p.starts_with(cat4096(root, "/"))
+end
+
+export pure fn conspectus_cli_check_root(root: Utf8<0, 4096>, cleaned: Utf8<0, 4096>) -> CliCheckF5
+  if str_eq(root, "") then
+    CliCheckF5 { ok: true, error_msg: "" }
+  else
+    if !root.starts_with("/") || str_eq(root, "/") || !str_eq(cleaned, root) then
+      CliCheckF5 { ok: false, error_msg: "root must be a canonical absolute directory below /" }
+    else
+      CliCheckF5 { ok: true, error_msg: "" }
+    end
+  end
+end
+
+export pure fn conspectus_cli_check_state_path(p: Utf8<0, 4096>, cleaned: Utf8<0, 4096>) -> CliCheckF5
+  if !p.starts_with("/") || !str_eq(cleaned, p) || str_eq(p, "/") then
+    CliCheckF5 { ok: false, error_msg: "expected canonical absolute state file" }
+  else
+    CliCheckF5 { ok: true, error_msg: "" }
+  end
+end
+
+export pure fn conspectus_cli_check_observe_paths(root: Utf8<0, 4096>, key: Utf8<0, 4096>, src_path: Utf8<0, 4096>) -> CliCheckF5
+  if str_eq(root, "") || conspectus_cli_inside_root(root, key) || conspectus_cli_inside_root(root, src_path) then
+    CliCheckF5 { ok: false, error_msg: "root required, keep key and journal outside workspace" }
+  else
+    CliCheckF5 { ok: true, error_msg: "" }
+  end
+end
+
+export pure fn conspectus_cli_check_grant(grant_flag: Utf8<0, 128>, binding_grant: Utf8<0, 128>) -> CliCheckF5
+  if !str_eq(grant_flag, "") && !str_eq(grant_flag, binding_grant) then
+    CliCheckF5 { ok: false, error_msg: "grant mismatch" }
+  else
+    CliCheckF5 { ok: true, error_msg: "" }
+  end
+end
+
+export pure fn conspectus_cli_check_dir_stat(uid: UInt32, euid: UInt32, perm: UInt32) -> CliCheckF5
+  if uid != euid || perm != 448u32 then
+    CliCheckF5 { ok: false, error_msg: "state directory must be owned by the caller and mode 0700" }
+  else
+    CliCheckF5 { ok: true, error_msg: "" }
+  end
+end
+
+export pure fn conspectus_cli_check_file_stat(is_reg: Bool, uid: UInt32, euid: UInt32, nlink: UInt64, mode_perm: UInt32) -> CliCheckF5
+  let ok_perm: Bool = mode_perm == 384u32 || mode_perm == 256u32
+  if !is_reg || uid != euid || nlink != 1u64 || !ok_perm then
+    CliCheckF5 { ok: false, error_msg: "require a private, singly linked regular state file" }
+  else
+    CliCheckF5 { ok: true, error_msg: "" }
+  end
+end
+
+pure fn conspectus_cli_is_ascii_field(s: Utf8<0, 1024>) -> Bool
+  let n: UInt64 = s.byte_len()
+  repeat max_iters 1025 with i: UInt64 = 0u64
+    if i >= n then break true end
+    let b: UInt8 = s.byte_at(i).unwrap_or(0u8)
+    if b >= 128u8 || (b >= 65u8 && b <= 90u8) then break false end
+    continue(i + 1u64)
+  end
+end
+
+export pure fn conspectus_cli_check_json_key_tokens(keys: Seq<Utf8<0, 512>, 0, 512>, depth: Int64, has_null: Bool, is_valid_json: Bool) -> CliCheckF5
+  if !is_valid_json then
+    CliCheckF5 { ok: false, error_msg: "invalid JSON" }
+  else
+    if depth > 8i64 then
+      CliCheckF5 { ok: false, error_msg: "request nested too deeply" }
+    else
+      if has_null then
+        CliCheckF5 { ok: false, error_msg: "null field" }
+      else
+        let res: (Bool, Set<Utf8<0, 512>, 512>) = fold keys init (true, set_new<Utf8<0, 512>, 512>()) max_steps 513 |st, k, _idx|
+          if !st.0 then
+            fold_break(st)
+          else
+            if !conspectus_cli_is_ascii_field(k) || st.1.has(k) then
+              fold_break((false, st.1))
+            else
+              let r: Result<Set<Utf8<0, 512>, 512>, Unit> = st.1.add(k)
+              let ns: Set<Utf8<0, 512>, 512> = match r Ok(v) -> v Err(_) -> st.1 end
+              fold_continue((true, ns))
+            end
+          end
+        end
+        if !res.0 then
+          CliCheckF5 { ok: false, error_msg: "ambiguous field" }
+        else
+          CliCheckF5 { ok: true, error_msg: "" }
+        end
+      end
+    end
+  end
+end
+
+export pure fn conspectus_cli_check_request_utf8(raw_valid_utf8: Bool, trailing_eof: Bool) -> CliCheckF5
+  if !raw_valid_utf8 then
+    CliCheckF5 { ok: false, error_msg: "invalid UTF-8 in observation request" }
+  else
+    if !trailing_eof then
+      CliCheckF5 { ok: false, error_msg: "trailing input" }
+    else
+      CliCheckF5 { ok: true, error_msg: "" }
+    end
+  end
+end
+
+export pure fn conspectus_observer_start_check(key_len: Int64, out_nil: Bool, has_parent: Bool, parent_event: Utf8<0, 32>, parent_pin_valid: Bool, child_session: Utf8<0, 512>, parent_session: Utf8<0, 512>, scopes_equal: Bool, key_equal: Bool) -> CliCheckF5
+  if key_len != 64i64 || out_nil then
+    CliCheckF5 { ok: false, error_msg: "signer and journal required" }
+  else
+    if !key_equal then
+      CliCheckF5 { ok: false, error_msg: "inconsistent Ed25519 key" }
+    else
+      if has_parent && (!str_eq(parent_event, "complete") || !parent_pin_valid || str_eq(child_session, parent_session) || !scopes_equal) then
+        CliCheckF5 { ok: false, error_msg: "handoff requires a completed parent, new session and identical scopes" }
+      else
+        CliCheckF5 { ok: true, error_msg: "" }
+      end
+    end
+  end
+end
+
+export pure fn conspectus_observer_event_check(stopped: Bool, event: Utf8<0, 32>, is_terminal: Bool) -> (Bool, Utf8<0, 256>, Bool)
+  if stopped then
+    (false, "observer is closed", true)
+  else
+    if !is_terminal && !str_eq(event, "checkpoint") then
+      (false, "unexpected observation event", true)
+    else
+      (true, "", false)
+    end
+  end
+end
+
+export pure fn conspectus_observer_prepare_write(steps_len: Int64, has_binding: Bool, event: Utf8<0, 32>, is_terminal: Bool, line_len: Int64, wrote_len: Int64, prev_size: Int64, max_bytes: Int64) -> WriteMetaF5
+  if prev_size + line_len + 1i64 > max_bytes then
+    WriteMetaF5 { ok: false, error_msg: "journal exceeds size bound", version: 1i64, sequence: steps_len + 1i64, next_stopped: true, use_files: has_binding }
+  else
+    if wrote_len != line_len + 1i64 then
+      WriteMetaF5 { ok: false, error_msg: "short write", version: 1i64, sequence: steps_len + 1i64, next_stopped: true, use_files: has_binding }
+    else
+      WriteMetaF5 { ok: true, error_msg: "", version: 1i64, sequence: steps_len + 1i64, next_stopped: is_terminal, use_files: has_binding }
+    end
+  end
+end
+
+export pure fn conspectus_verify_source_req(path: Utf8<0, 4096>, signer: Utf8<0, 128>, head: Utf8<0, 128>) -> CliCheckF5
+  if str_eq(path, "") || str_eq(signer, "") || str_eq(head, "") then
+    CliCheckF5 { ok: false, error_msg: "journal, signer and head are all required" }
+  else
+    CliCheckF5 { ok: true, error_msg: "" }
+  end
+end
+
+export pure fn conspectus_verify_source_stat(is_reg: Bool, same_file: Bool, size: Int64, max_bytes: Int64) -> CliCheckF5
+  if !is_reg || !same_file || size > max_bytes || size < 0i64 then
+    CliCheckF5 { ok: false, error_msg: "expected a bounded regular journal" }
+  else
+    CliCheckF5 { ok: true, error_msg: "" }
+  end
+end
+
+export pure fn conspectus_verify_line_bounds(total_size: Int64, max_bytes: Int64, is_eof: Bool, line_len: Int64) -> CliCheckF5
+  if total_size > max_bytes then
+    CliCheckF5 { ok: false, error_msg: "journal too large" }
+  else
+    if is_eof && line_len == 0i64 then
+      CliCheckF5 { ok: true, error_msg: "eof" }
+    else
+      CliCheckF5 { ok: true, error_msg: "" }
+    end
+  end
+end
+
+export pure fn conspectus_verify_envelope_header(canonical_eq: Bool, sig_hex_ok: Bool, env_signer: Utf8<0, 128>, pin_signer: Utf8<0, 128>) -> CliCheckF5
+  if !canonical_eq || !sig_hex_ok || !str_eq(env_signer, pin_signer) then
+    CliCheckF5 { ok: false, error_msg: "unexpected signer or noncanonical record" }
+  else
+    CliCheckF5 { ok: true, error_msg: "" }
+  end
+end
+
+export pure fn conspectus_verify_final_state(ack_event: Utf8<0, 32>, is_terminal: Bool, ack_signer: Utf8<0, 128>, ack_head: Utf8<0, 128>, pin_signer: Utf8<0, 128>, pin_head: Utf8<0, 128>) -> CliCheckF5
+  if !is_terminal || !str_eq(ack_signer, pin_signer) || !str_eq(ack_head, pin_head) then
+    CliCheckF5 { ok: false, error_msg: "journal incomplete or terminal pin mismatch" }
+  else
+    CliCheckF5 { ok: true, error_msg: "" }
+  end
+end
+
+export pure fn conspectus_demo_step_plan(step_idx: Int64) -> DemoStepPlanF5
+  if step_idx == 0i64 then
+    DemoStepPlanF5 {
+      agent: "builder",
+      session: "demo-1",
+      scope_kind: "file",
+      scope_path: "settings",
+      scope_access: "read_write",
+      initial_content: "retries=3\n",
+      updated_content: "retries=5\n",
+      tamper_content: "retries=9\n",
+      expected_trace_agent: "builder",
+      expected_trace_offset: 8i64
+    }
+  else
+    DemoStepPlanF5 {
+      agent: "reviewer",
+      session: "demo-2",
+      scope_kind: "file",
+      scope_path: "settings",
+      scope_access: "read_write",
+      initial_content: "retries=5\n",
+      updated_content: "# reviewed\nretries=5\n",
+      tamper_content: "retries=9\n",
+      expected_trace_agent: "builder",
+      expected_trace_offset: 8i64
+    }
+  end
+end
+
+export pure fn conspectus_demo_check_trace(agent: Utf8<0, 64>, offset: Int64, expected_agent: Utf8<0, 64>, expected_offset: Int64) -> CliCheckF5
+  if !str_eq(agent, expected_agent) || offset != expected_offset then
+    CliCheckF5 { ok: false, error_msg: "unexpected attribution" }
+  else
+    CliCheckF5 { ok: true, error_msg: "" }
+  end
+end
+
+export pure fn conspectus_cli_plan_action(argc: Int64, action: Utf8<0, 64>) -> ActionPlanF5
+  if argc <= 0i64 then
+    ActionPlanF5 { valid: false, is_help: false, is_demo: false, need_key_flag: false, need_journal_flag: false, need_src_flags: false, need_parent_flags: false, need_root_flag: false, error_msg: "usage" }
+  else
+    if str_eq(action, "help") || str_eq(action, "--help") || str_eq(action, "-h") then
+      ActionPlanF5 { valid: true, is_help: true, is_demo: false, need_key_flag: false, need_journal_flag: false, need_src_flags: false, need_parent_flags: false, need_root_flag: false, error_msg: "" }
+    else
+      if str_eq(action, "demo") then
+        if argc != 1i64 then
+          ActionPlanF5 { valid: false, is_help: false, is_demo: false, need_key_flag: false, need_journal_flag: false, need_src_flags: false, need_parent_flags: false, need_root_flag: false, error_msg: "demo takes no arguments" }
+        else
+          ActionPlanF5 { valid: true, is_help: false, is_demo: true, need_key_flag: false, need_journal_flag: false, need_src_flags: false, need_parent_flags: false, need_root_flag: false, error_msg: "" }
+        end
+      else
+        if str_eq(action, "keygen") then
+          ActionPlanF5 { valid: true, is_help: false, is_demo: false, need_key_flag: true, need_journal_flag: false, need_src_flags: false, need_parent_flags: false, need_root_flag: false, error_msg: "" }
+        else
+          if str_eq(action, "observe") then
+            ActionPlanF5 { valid: true, is_help: false, is_demo: false, need_key_flag: true, need_journal_flag: true, need_src_flags: false, need_parent_flags: true, need_root_flag: true, error_msg: "" }
+          else
+            if str_eq(action, "verify") then
+              ActionPlanF5 { valid: true, is_help: false, is_demo: false, need_key_flag: false, need_journal_flag: false, need_src_flags: true, need_parent_flags: true, need_root_flag: true, error_msg: "" }
+            else
+              if str_eq(action, "trace") then
+                ActionPlanF5 { valid: true, is_help: false, is_demo: false, need_key_flag: false, need_journal_flag: false, need_src_flags: true, need_parent_flags: true, need_root_flag: false, error_msg: "" }
+              else
+                ActionPlanF5 { valid: false, is_help: false, is_demo: false, need_key_flag: false, need_journal_flag: false, need_src_flags: false, need_parent_flags: false, need_root_flag: false, error_msg: "usage" }
+              end
+            end
+          end
+        end
+      end
+    end
+  end
+end
+
+export pure fn conspectus_capture_entry_check(in: CaptureEntryCheckInF5) -> CliCheckF5
+  if in.entries > in.max_entries || in.path_bytes > in.max_path_bytes || (!in.is_root_dot && !in.valid_rel) then
+    CliCheckF5 { ok: false, error_msg: "invalid path or workspace traversal limit exceeded" }
+  else
+    CliCheckF5 { ok: true, error_msg: "" }
+  end
+end
+
+export pure fn conspectus_capture_file_stat_check(in: CaptureFileStatInF5) -> CaptureFileStatOutF5
+  if in.is_dir then
+    if str_eq(in.grant_kind, "file") then
+      CaptureFileStatOutF5 { ok: false, error_msg: "expected regular file", want_dir: false, check_repo_git: false }
+    else
+      CaptureFileStatOutF5 { ok: true, error_msg: "", want_dir: true, check_repo_git: str_eq(in.grant_kind, "repo") }
+    end
+  else
+    if in.is_reg then
+      if !str_eq(in.grant_kind, "") && !str_eq(in.grant_kind, "file") then
+        CaptureFileStatOutF5 { ok: false, error_msg: "expected directory", want_dir: false, check_repo_git: false }
+      else
+        if in.nlink != 1u64 then
+          CaptureFileStatOutF5 { ok: false, error_msg: "file has multiple links", want_dir: false, check_repo_git: false }
+        else
+          if in.file_size < 0i64 || in.file_size > in.remaining_bytes then
+            CaptureFileStatOutF5 { ok: false, error_msg: "workspace byte limit exceeded", want_dir: false, check_repo_git: false }
+          else
+            CaptureFileStatOutF5 { ok: true, error_msg: "", want_dir: false, check_repo_git: false }
+          end
+        end
+      end
+    else
+      CaptureFileStatOutF5 { ok: false, error_msg: "links and special files are unsupported", want_dir: false, check_repo_git: false }
+    end
+  end
+end
+
+export pure fn conspectus_capture_same_entry(dev_eq: Bool, ino_eq: Bool, mode_eq: Bool, nlink_eq: Bool, size_eq: Bool, mtim_eq: Bool, ctim_eq: Bool) -> Bool
+  dev_eq && ino_eq && mode_eq && nlink_eq && size_eq && mtim_eq && ctim_eq
+end
+
+export pure fn conspectus_capture_post_open_check(same_stat: Bool, already_seen: Bool) -> CliCheckF5
+  if !same_stat || already_seen then
+    CliCheckF5 { ok: false, error_msg: "changed or aliased workspace entry" }
+  else
+    CliCheckF5 { ok: true, error_msg: "" }
+  end
+end
+
+export pure fn conspectus_capture_reg_post_read_check(read_extra: Int64, is_eof: Bool) -> CliCheckF5
+  if read_extra != 0i64 || !is_eof then
+    CliCheckF5 { ok: false, error_msg: "file contents differ from advertised size" }
+  else
+    CliCheckF5 { ok: true, error_msg: "" }
+  end
+end
+
+export pure fn conspectus_cli_same_dev_ino(dev_a: UInt64, ino_a: UInt64, dev_b: UInt64, ino_b: UInt64) -> Bool
+  dev_a == dev_b && ino_a == ino_b
+end
+
+export pure fn conspectus_cli_check_observe_key_len(n: Int64, expected: Int64) -> CliCheckF5
+  if n != expected then
+    CliCheckF5 { ok: false, error_msg: "invalid signing key" }
+  else
+    CliCheckF5 { ok: true, error_msg: "" }
+  end
+end
+
+export pure fn conspectus_cli_check_root_eval(resolved: Utf8<0, 4096>, root: Utf8<0, 4096>) -> CliCheckF5
+  if !str_eq(resolved, root) then
+    CliCheckF5 { ok: false, error_msg: "root must exist and contain no symbolic links" }
+  else
+    CliCheckF5 { ok: true, error_msg: "" }
+  end
+end
+
+export pure fn conspectus_cli_post_parse_action(action: Utf8<0, 64>, narg: Int64) -> PostParseActionF5
+  if narg != 0i64 then
+    PostParseActionF5 { ok: false, error_msg: "unexpected positional arguments", is_keygen: false, is_observe: false, is_trace: false, is_verify: false }
+  else
+    PostParseActionF5 {
+      ok: true,
+      error_msg: "",
+      is_keygen: str_eq(action, "keygen"),
+      is_observe: str_eq(action, "observe"),
+      is_trace: str_eq(action, "trace"),
+      is_verify: str_eq(action, "verify")
+    }
+  end
+end
+
+export pure fn conspectus_cli_has_parent_source(has_path: Bool, has_signer: Bool, has_head: Bool) -> Bool
+  has_path || has_signer || has_head
+end
+
+export pure fn conspectus_cli_observe_continue(event: Utf8<0, 64>) -> Bool
+  str_eq(event, "checkpoint")
+end
+
+export pure fn conspectus_cli_check_workspace_dir(lstat_ok: Bool, is_dir: Bool) -> CliCheckF5
+  if !lstat_ok || !is_dir then
+    CliCheckF5 { ok: false, error_msg: "expected an existing workspace directory" }
+  else
+    CliCheckF5 { ok: true, error_msg: "" }
+  end
+end
+
+export pure fn conspectus_cli_check_scanner_eof(has_scan_err: Bool) -> CliCheckF5
+  if has_scan_err then
+    CliCheckF5 { ok: false, error_msg: "" }
+  else
+    CliCheckF5 { ok: false, error_msg: "missing event, journal incomplete" }
+  end
+end
+
+export pure fn conspectus_cli_classify_json_delim(is_open_brace: Bool, is_open_bracket: Bool) -> (Bool, Bool)
+  (is_open_brace || is_open_bracket, is_open_brace)
+end
+
+export pure fn conspectus_demo_tamper_rejected(check_err_nil: Bool) -> CliCheckF5
+  if check_err_nil then
+    CliCheckF5 { ok: false, error_msg: "unexpected substituted workspace" }
+  else
+    CliCheckF5 { ok: true, error_msg: "" }
+  end
+end
+
+export pure fn conspectus_cli_spec_prop_action(s: Utf8<0, 64>) -> Bool
+  conspectus_cli_plan_action(1i64, s).valid == (str_eq(s, "keygen") || str_eq(s, "observe") || str_eq(s, "verify") || str_eq(s, "trace") || str_eq(s, "demo") || str_eq(s, "help") || str_eq(s, "--help") || str_eq(s, "-h"))
+end
+
+export pure fn conspectus_cli_spec_check_all() -> Bool
+  let p1: Bool = conspectus_cli_plan_action(1i64, "observe").need_journal_flag && !conspectus_cli_plan_action(2i64, "demo").valid && !conspectus_cli_plan_action(1i64, "bad").valid
+  let r1: Bool = conspectus_cli_check_root("/tmp/ws", "/tmp/ws").ok && !conspectus_cli_check_root("/", "/").ok
+  let s1: Bool = !conspectus_cli_check_observe_paths("/ws", "/ws/k", "/ext/j").ok && conspectus_cli_check_observe_paths("/ws", "/ext/k", "/ext/j").ok
+  let j1: Bool = conspectus_cli_check_json_key_tokens(["event", "grant"], 1i64, false, true).ok && !conspectus_cli_check_json_key_tokens(["Event"], 1i64, false, true).ok
+  let o1: Bool = conspectus_observer_start_check(64i64, false, false, "", false, "s1", "", true, true).ok
+  let v1: Bool = conspectus_verify_source_req("a", "b", "c").ok && !conspectus_verify_source_req("", "b", "c").ok
+  let v2: Bool = conspectus_verify_envelope_header(true, true, "pk", "pk").ok && !conspectus_verify_envelope_header(true, true, "pk1", "pk2").ok
+  let d1: Bool = str_eq(conspectus_demo_step_plan(0i64).agent, "builder") && conspectus_demo_check_trace("builder", 8i64, "builder", 8i64).ok && !conspectus_demo_tamper_rejected(true).ok && conspectus_demo_tamper_rejected(false).ok
+  let ce1: Bool = conspectus_capture_entry_check(CaptureEntryCheckInF5 { entries: 1i64, max_entries: 16384i64, path_bytes: 5i64, max_path_bytes: 4096i64, is_root_dot: false, valid_rel: true }).ok
+  let fs1: Bool = conspectus_capture_file_stat_check(CaptureFileStatInF5 { is_dir: true, is_reg: false, grant_kind: "repo", nlink: 1u64, file_size: 0i64, remaining_bytes: 100i64 }).check_repo_git
+  let rq1: Bool = conspectus_cli_check_request_utf8(true, true).ok && !conspectus_cli_check_request_utf8(false, true).ok && !conspectus_cli_check_request_utf8(true, false).ok
+  let pp1: Bool = conspectus_cli_post_parse_action("trace", 0i64).is_trace && !conspectus_cli_post_parse_action("trace", 1i64).ok && conspectus_cli_has_parent_source(true, false, false) && conspectus_cli_observe_continue("checkpoint") && !conspectus_cli_observe_continue("complete")
+  let wd1: Bool = conspectus_cli_check_workspace_dir(true, true).ok && !conspectus_cli_check_workspace_dir(true, false).ok && !conspectus_cli_check_scanner_eof(false).ok && conspectus_cli_classify_json_delim(true, false).1
+  p1 && r1 && s1 && j1 && o1 && v1 && v2 && d1 && ce1 && fs1 && rq1 && pp1 && wd1
+end

@@ -1,0 +1,1045 @@
+fari 5
+
+export application farijournal
+
+profile
+  name "conspectus_farijournal"
+  max_loop_steps 8388608
+  max_alloc_bytes 134217728
+  max_call_depth 32
+  allow_float64 false
+  require_serializable_checkpoints true
+end
+
+export record ScopeF5
+  kind: Utf8<0, 32>
+  path: Utf8<0, 4096>
+  access: Utf8<0, 32>
+end
+
+export record FileF5
+  path: Utf8<0, 4096>
+  mode: UInt32
+  size: Int64
+  sha256: Utf8<0, 128>
+end
+
+export record ChangeF5
+  path: Utf8<0, 4096>
+  has_before: Bool
+  before: FileF5
+  has_after: Bool
+  after: FileF5
+  offset: Int64
+  removed: Int64
+  inserted: Int64
+end
+
+export record BindingF5
+  session: Utf8<0, 512>
+  agent: Utf8<0, 512>
+  run_id: Utf8<0, 512>
+  node: Utf8<0, 512>
+  task: Utf8<0, 512>
+  protocol: Utf8<0, 512>
+  generation: UInt64
+  grant: Utf8<0, 128>
+  reservation: Utf8<0, 512>
+  fence: UInt64
+  scopes: Seq<ScopeF5, 0, 1024>
+end
+
+export record PinF5
+  signer: Utf8<0, 128>
+  head: Utf8<0, 128>
+end
+
+export record AckF5
+  signer: Utf8<0, 128>
+  head: Utf8<0, 128>
+  sequence: Int64
+  event: Utf8<0, 32>
+end
+
+export record CheckF5
+  ok: Bool
+  error_msg: Utf8<0, 4096>
+end
+
+export record RecordHeaderInF5
+  version: Int64
+  signer: Utf8<0, 128>
+  sequence: Int64
+  previous: Utf8<0, 128>
+  time_ns: Int64
+  event: Utf8<0, 32>
+  has_binding: Bool
+  binding: BindingF5
+  is_nil_scopes: Bool
+  has_parent: Bool
+  parent: PinF5
+  files_count: Int64
+  changes_count: Int64
+end
+
+export record HistoryHeaderInF5
+  ack: AckF5
+  steps_count: Int64
+  last_time_ns: Int64
+end
+
+export record ChangeStepOutF5
+  ok: Bool
+  error_msg: Utf8<0, 4096>
+  delete_file: Bool
+  next_file: FileF5
+end
+
+export record WorkspaceLimAccF5
+  ok: Bool
+  error_msg: Utf8<0, 4096>
+  count: Int64
+  total_bytes: Int64
+  path_bytes: Int64
+end
+
+export record FilesChunkOutF5
+  ok: Bool
+  error_msg: Utf8<0, 4096>
+  last_path: Utf8<0, 4096>
+end
+
+export record WorkspaceLimItemF5
+  file_size: Int64
+  path_len: Int64
+  parent_is_file: Bool
+end
+
+export record WorkspaceCheckItemF5
+  has_expected: Bool
+  expected: FileF5
+  actual: FileF5
+end
+
+export record TraceChangesChunkOutF5
+  hit: Bool
+  offset: Int64
+  hit_idx: Int64
+end
+
+export record ChangeJsonPartsF5
+  prefix: Utf8<0, 25600>
+  mid: Utf8<0, 32>
+  tail: Utf8<0, 128>
+end
+
+export record RecordMetaOutF5
+  ok: Bool
+  error_msg: Utf8<0, 512>
+  sequence: Int64
+  next_ack: AckF5
+end
+
+pure fn cat32(a: Utf8<0, 32>, b: Utf8<0, 32>) -> Utf8<0, 32>
+  let r: Result<Utf8<0, 32>, Unit> = a.concat(b)
+  match r Ok(v) -> v Err(_) -> a end
+end
+
+pure fn cat4096(a: Utf8<0, 4096>, b: Utf8<0, 4096>) -> Utf8<0, 4096>
+  let r: Result<Utf8<0, 4096>, Unit> = a.concat(b)
+  match r Ok(v) -> v Err(_) -> a end
+end
+
+pure fn cat25600(a: Utf8<0, 25600>, b: Utf8<0, 25600>) -> Utf8<0, 25600>
+  let r: Result<Utf8<0, 25600>, Unit> = a.concat(b)
+  match r Ok(v) -> v Err(_) -> a end
+end
+
+pure fn hex_lower_digit(v: UInt8) -> Utf8<1, 1>
+  match v
+    0u8 -> "0" 1u8 -> "1" 2u8 -> "2" 3u8 -> "3" 4u8 -> "4" 5u8 -> "5" 6u8 -> "6" 7u8 -> "7"
+    8u8 -> "8" 9u8 -> "9" 10u8 -> "a" 11u8 -> "b" 12u8 -> "c" 13u8 -> "d" 14u8 -> "e"
+    _ -> "f"
+  end
+end
+
+pure fn escape_ctrl_u00(b: UInt8) -> Utf8<0, 8>
+  let hi: Utf8<1, 1> = hex_lower_digit(b / 16u8)
+  let lo: Utf8<1, 1> = hex_lower_digit(b % 16u8)
+  let r0: Result<Utf8<0, 8>, Unit> = "\\u00".concat(hi)
+  let s0: Utf8<0, 8> = match r0 Ok(v) -> v Err(_) -> "\\u00" end
+  let r1: Result<Utf8<0, 8>, Unit> = s0.concat(lo)
+  match r1 Ok(v) -> v Err(_) -> s0 end
+end
+
+pure fn json_escape_path_4096(s: Utf8<0, 4096>) -> Utf8<0, 25600>
+  let n: UInt64 = s.byte_len()
+  let first_esc: UInt64 = repeat max_iters 4097 with i: UInt64 = 0u64
+    if i >= n then break n end
+    let b: UInt8 = s.byte_at(i).unwrap_or(0u8)
+    if b < 32u8 || b == 34u8 || b == 92u8 || b == 60u8 || b == 62u8 || b == 38u8 || b == 226u8 then break i end
+    continue(i + 1u64)
+  end
+  if first_esc >= n then
+    let r: Result<Utf8<0, 25600>, Unit> = "".concat(s)
+    match r Ok(v) -> v Err(_) -> "" end
+  else
+    repeat max_iters 4097 with i: UInt64 = first_esc, seg_start: UInt64 = 0u64, acc: Utf8<0, 25600> = ""
+      if i >= n then
+        if seg_start < n then
+          let sr: Result<Utf8<0, 4096>, Unit> = s.byte_slice(seg_start, n)
+          let tail: Utf8<0, 4096> = match sr Ok(v) -> v Err(_) -> "" end
+          let cr: Result<Utf8<0, 25600>, Unit> = acc.concat(tail)
+          break match cr Ok(v) -> v Err(_) -> acc end
+        else
+          break acc
+        end
+      end
+      let b: UInt8 = s.byte_at(i).unwrap_or(0u8)
+      if !(b < 32u8 || b == 34u8 || b == 92u8 || b == 60u8 || b == 62u8 || b == 38u8 || b == 226u8) then
+        continue(i + 1u64, seg_start, acc)
+      else
+        if b == 226u8 then
+          let is_ls: Bool = i + 2u64 < n && s.byte_at(i + 1u64).unwrap_or(0u8) == 128u8 && s.byte_at(i + 2u64).unwrap_or(0u8) == 168u8
+          let is_ps: Bool = i + 2u64 < n && s.byte_at(i + 1u64).unwrap_or(0u8) == 128u8 && s.byte_at(i + 2u64).unwrap_or(0u8) == 169u8
+          if is_ls || is_ps then
+            let acc1: Utf8<0, 25600> = if seg_start < i then
+              let sr: Result<Utf8<0, 4096>, Unit> = s.byte_slice(seg_start, i)
+              let span: Utf8<0, 4096> = match sr Ok(v) -> v Err(_) -> "" end
+              let cr: Result<Utf8<0, 25600>, Unit> = acc.concat(span)
+              match cr Ok(v) -> v Err(_) -> acc end
+            else
+              acc
+            end
+            let rep: Utf8<0, 8> = if is_ls then "\\u2028" else "\\u2029" end
+            let cr2: Result<Utf8<0, 25600>, Unit> = acc1.concat(rep)
+            continue(i + 3u64, i + 3u64, match cr2 Ok(v) -> v Err(_) -> acc1 end)
+          else
+            let nxt_i: UInt64 = if i + 3u64 > n then n else i + 3u64 end
+            continue(nxt_i, seg_start, acc)
+          end
+        else
+          let acc1: Utf8<0, 25600> = if seg_start < i then
+            let sr: Result<Utf8<0, 4096>, Unit> = s.byte_slice(seg_start, i)
+            let span: Utf8<0, 4096> = match sr Ok(v) -> v Err(_) -> "" end
+            let cr: Result<Utf8<0, 25600>, Unit> = acc.concat(span)
+            match cr Ok(v) -> v Err(_) -> acc end
+          else
+            acc
+          end
+          let rep: Utf8<0, 8> = match b
+            34u8 -> "\\\""
+            92u8 -> "\\\\"
+            10u8 -> "\\n"
+            13u8 -> "\\r"
+            9u8 -> "\\t"
+            8u8 -> "\\b"
+            12u8 -> "\\f"
+            60u8 -> "\\u003c"
+            62u8 -> "\\u003e"
+            38u8 -> "\\u0026"
+            _ -> escape_ctrl_u00(b)
+          end
+          let cr2: Result<Utf8<0, 25600>, Unit> = acc1.concat(rep)
+          continue(i + 1u64, i + 1u64, match cr2 Ok(v) -> v Err(_) -> acc1 end)
+        end
+      end
+    end
+  end
+end
+
+export pure fn conspectus_encode_view_file_json(f: FileF5) -> Utf8<0, 25600>
+  let pn: UInt64 = f.path.byte_len()
+  let p_clean: Bool = repeat max_iters 4097 with i: UInt64 = 0u64
+    if i >= pn then break true end
+    let b: UInt8 = f.path.byte_at(i).unwrap_or(0u8)
+    if b < 32u8 || b == 34u8 || b == 92u8 || b == 60u8 || b == 62u8 || b == 38u8 || b == 226u8 then break false end
+    continue(i + 1u64)
+  end
+  let p_esc: Utf8<0, 25600> = if p_clean then
+    let r: Result<Utf8<0, 25600>, Unit> = "".concat(f.path)
+    match r Ok(v) -> v Err(_) -> "" end
+  else
+    json_escape_path_4096(f.path)
+  end
+  let sn: UInt64 = f.sha256.byte_len()
+  let s_clean: Bool = repeat max_iters 129 with i: UInt64 = 0u64
+    if i >= sn then break true end
+    let b: UInt8 = f.sha256.byte_at(i).unwrap_or(0u8)
+    if b < 32u8 || b == 34u8 || b == 92u8 || b == 60u8 || b == 62u8 || b == 38u8 || b == 226u8 then break false end
+    continue(i + 1u64)
+  end
+  let s_esc: Utf8<0, 25600> = if s_clean then
+    let r: Result<Utf8<0, 25600>, Unit> = "".concat(f.sha256)
+    match r Ok(v) -> v Err(_) -> "" end
+  else
+    json_escape_path_4096(f.sha256)
+  end
+  let r1: Result<Utf8<0, 25600>, Unit> = "{\"path\":\"".concat(p_esc)
+  let a1: Utf8<0, 25600> = match r1 Ok(v) -> v Err(_) -> "" end
+  let r2: Result<Utf8<0, 25600>, Unit> = a1.concat("\",\"mode\":")
+  let a2: Utf8<0, 25600> = match r2 Ok(v) -> v Err(_) -> a1 end
+  let r3: Result<Utf8<0, 25600>, Unit> = a2.concat(u64_to_str((f.mode as UInt64)))
+  let a3: Utf8<0, 25600> = match r3 Ok(v) -> v Err(_) -> a2 end
+  let r4: Result<Utf8<0, 25600>, Unit> = a3.concat(",\"size\":")
+  let a4: Utf8<0, 25600> = match r4 Ok(v) -> v Err(_) -> a3 end
+  let r5: Result<Utf8<0, 25600>, Unit> = a4.concat(i64_to_str(f.size))
+  let a5: Utf8<0, 25600> = match r5 Ok(v) -> v Err(_) -> a4 end
+  let r6: Result<Utf8<0, 25600>, Unit> = a5.concat(",\"sha256\":\"")
+  let a6: Utf8<0, 25600> = match r6 Ok(v) -> v Err(_) -> a5 end
+  let r7: Result<Utf8<0, 25600>, Unit> = a6.concat(s_esc)
+  let a7: Utf8<0, 25600> = match r7 Ok(v) -> v Err(_) -> a6 end
+  let r8: Result<Utf8<0, 25600>, Unit> = a7.concat("\"}")
+  match r8 Ok(v) -> v Err(_) -> a7 end
+end
+
+export pure fn conspectus_encode_scope_json(s: ScopeF5) -> Utf8<0, 25600>
+  let p1: Utf8<0, 25600> = cat25600("{\"kind\":\"", cat25600(json_escape_path_4096(s.kind), "\",\"path\":\""))
+  let p2: Utf8<0, 25600> = cat25600(json_escape_path_4096(s.path), cat25600("\",\"access\":\"", cat25600(json_escape_path_4096(s.access), "\"}")))
+  cat25600(p1, p2)
+end
+
+export pure fn conspectus_encode_pin_json(p: PinF5) -> Utf8<0, 4096>
+  let s: Utf8<0, 25600> = cat25600("{\"signer\":\"", cat25600(json_escape_path_4096(p.signer), cat25600("\",\"head\":\"", cat25600(json_escape_path_4096(p.head), "\"}"))))
+  let cut: UInt64 = if s.byte_len() > 4096u64 then 4096u64 else s.byte_len() end
+  let r: Result<Utf8<0, 4096>, Unit> = s.byte_slice(0u64, cut)
+  match r Ok(v) -> v Err(_) -> "" end
+end
+
+pure fn opt_str_field_json(key: Utf8<0, 32>, val: Utf8<0, 512>) -> Utf8<0, 25600>
+  if str_eq(val, "") then
+    ""
+  else
+    cat25600(",\"", cat25600(key, cat25600("\":\"", cat25600(json_escape_path_4096(val), "\""))))
+  end
+end
+
+export pure fn conspectus_encode_binding_prefix_json(b: BindingF5, is_nil_scopes: Bool) -> Utf8<0, 25600>
+  let p0: Utf8<0, 25600> = cat25600("{\"session\":\"", cat25600(json_escape_path_4096(b.session), cat25600("\",\"agent\":\"", cat25600(json_escape_path_4096(b.agent), "\""))))
+  let p1: Utf8<0, 25600> = cat25600(p0, cat25600(opt_str_field_json("run", b.run_id), opt_str_field_json("node", b.node)))
+  let p2: Utf8<0, 25600> = cat25600(p1, cat25600(opt_str_field_json("task", b.task), opt_str_field_json("protocol", b.protocol)))
+  let p3: Utf8<0, 25600> = if b.generation != 0u64 then
+    cat25600(p2, cat25600(",\"generation\":", u64_to_str(b.generation)))
+  else
+    p2
+  end
+  let p4: Utf8<0, 25600> = cat25600(p3, cat25600(",\"grant\":\"", cat25600(json_escape_path_4096(b.grant), "\"")))
+  let p5: Utf8<0, 25600> = cat25600(p4, opt_str_field_json("reservation", b.reservation))
+  let p6: Utf8<0, 25600> = if b.fence != 0u64 then
+    cat25600(p5, cat25600(",\"fence\":", u64_to_str(b.fence)))
+  else
+    p5
+  end
+  if is_nil_scopes then
+    cat25600(p6, ",\"scopes\":null}")
+  else
+    cat25600(p6, ",\"scopes\":[")
+  end
+end
+
+export pure fn conspectus_encode_change_parts(path: Utf8<0, 4096>, has_before: Bool, has_after: Bool, offset: Int64, removed: Int64, inserted: Int64) -> ChangeJsonPartsF5
+  let p0: Utf8<0, 25600> = cat25600("{\"path\":\"", cat25600(json_escape_path_4096(path), "\""))
+  let pref: Utf8<0, 25600> = if has_before then cat25600(p0, ",\"before\":") else p0 end
+  let mid: Utf8<0, 32> = if has_after then ",\"after\":" else "" end
+  let t1: Utf8<0, 128> = cat128_local(",\"offset\":", cat128_local(i64_to_str(offset), cat128_local(",\"removed\":", cat128_local(i64_to_str(removed), cat128_local(",\"inserted\":", cat128_local(i64_to_str(inserted), "}"))))))
+  ChangeJsonPartsF5 { prefix: pref, mid: mid, tail: t1 }
+end
+
+pure fn cat128_local(a: Utf8<0, 128>, b: Utf8<0, 128>) -> Utf8<0, 128>
+  let r: Result<Utf8<0, 128>, Unit> = a.concat(b)
+  match r Ok(v) -> v Err(_) -> a end
+end
+
+export pure fn conspectus_encode_record_head_json(version: Int64, signer: Utf8<0, 128>, sequence: Int64, previous: Utf8<0, 128>, time_ns: Int64, event: Utf8<0, 32>) -> Utf8<0, 25600>
+  let p1: Utf8<0, 25600> = cat25600("{\"version\":", cat25600(i64_to_str(version), cat25600(",\"signer\":\"", cat25600(json_escape_path_4096(signer), cat25600("\",\"sequence\":", i64_to_str(sequence))))))
+  let p2: Utf8<0, 25600> = if !str_eq(previous, "") then
+    cat25600(p1, cat25600(",\"previous\":\"", cat25600(json_escape_path_4096(previous), "\"")))
+  else
+    p1
+  end
+  cat25600(p2, cat25600(",\"time_ns\":", cat25600(i64_to_str(time_ns), cat25600(",\"event\":\"", cat25600(json_escape_path_4096(event), "\"")))))
+end
+
+export pure fn conspectus_encode_record_tail_json(view_hex: Utf8<0, 128>) -> Utf8<0, 4096>
+  let s: Utf8<0, 25600> = cat25600(",\"view\":\"", cat25600(json_escape_path_4096(view_hex), "\"}"))
+  let cut: UInt64 = if s.byte_len() > 4096u64 then 4096u64 else s.byte_len() end
+  let r: Result<Utf8<0, 4096>, Unit> = s.byte_slice(0u64, cut)
+  match r Ok(v) -> v Err(_) -> "" end
+end
+
+export pure fn conspectus_encode_envelope_tail_json(sig_hex: Utf8<0, 256>) -> Utf8<0, 4096>
+  let s: Utf8<0, 25600> = cat25600(",\"signature\":\"", cat25600(json_escape_path_4096(sig_hex), "\"}"))
+  let cut: UInt64 = if s.byte_len() > 4096u64 then 4096u64 else s.byte_len() end
+  let r: Result<Utf8<0, 4096>, Unit> = s.byte_slice(0u64, cut)
+  match r Ok(v) -> v Err(_) -> "" end
+end
+
+pure fn slice_4096(s: Utf8<0, 4096>, start: UInt64, end_i: UInt64) -> Utf8<0, 4096>
+  let r: Result<Utf8<0, 4096>, Unit> = s.byte_slice(start, end_i)
+  match r Ok(v) -> v Err(_) -> "" end
+end
+
+pure fn digit_char(d: Int64) -> Utf8<1, 1>
+  match d
+    0i64 -> "0"
+    1i64 -> "1"
+    2i64 -> "2"
+    3i64 -> "3"
+    4i64 -> "4"
+    5i64 -> "5"
+    6i64 -> "6"
+    7i64 -> "7"
+    8i64 -> "8"
+    _ -> "9"
+  end
+end
+
+pure fn u64_to_str(v: UInt64) -> Utf8<0, 32>
+  if v == 0u64 then
+    "0"
+  else
+    repeat max_iters 24 with cur: UInt64 = v, acc: Utf8<0, 32> = ""
+      if cur == 0u64 then break acc end
+      let ch: Utf8<1, 1> = match (cur % 10u64) as Int64
+        0i64 -> "0" 1i64 -> "1" 2i64 -> "2" 3i64 -> "3" 4i64 -> "4"
+        5i64 -> "5" 6i64 -> "6" 7i64 -> "7" 8i64 -> "8" _ -> "9"
+      end
+      let r: Result<Utf8<0, 32>, Unit> = ch.concat(acc)
+      continue(cur / 10u64, match r Ok(nv) -> nv Err(_) -> acc end)
+    end
+  end
+end
+
+pure fn i64_to_str(v: Int64) -> Utf8<0, 32>
+  if v == 0i64 then
+    "0"
+  else
+    if v < 0i64 then
+      let mag: UInt64 = if v == -9223372036854775807i64 - 1i64 then
+        9223372036854775808u64
+      else
+        ((-v) as UInt64)
+      end
+      let body: Utf8<0, 32> = u64_to_str(mag)
+      let r: Result<Utf8<0, 32>, Unit> = "-".concat(body)
+      match r Ok(nv) -> nv Err(_) -> body end
+    else
+      u64_to_str((v as UInt64))
+    end
+  end
+end
+
+pure fn cmp_utf8_4096(a: Utf8<0, 4096>, b: Utf8<0, 4096>) -> Int8
+  if str_eq(a, b) then
+    0i8
+  else
+    let la: UInt64 = a.byte_len()
+    let lb: UInt64 = b.byte_len()
+    let lim: UInt64 = if la < lb then la else lb end
+    repeat max_iters 4097 with i: UInt64 = 0u64
+      if i >= lim then
+        if la < lb then break -1i8 end
+        if la > lb then break 1i8 end
+        break 0i8
+      end
+      let ba: UInt8 = a.byte_at(i).unwrap_or(0u8)
+      let bb: UInt8 = b.byte_at(i).unwrap_or(0u8)
+      if ba < bb then break -1i8 end
+      if ba > bb then break 1i8 end
+      continue(i + 1u64)
+    end
+  end
+end
+
+pure fn is_lower_hex_byte(b: UInt8) -> Bool
+  (b >= 48u8 && b <= 57u8) || (b >= 97u8 && b <= 102u8)
+end
+
+export pure fn conspectus_canonical_hex(s: Utf8<0, 256>, n_bytes: Int64) -> Bool
+  if n_bytes <= 0i64 || n_bytes > 128i64 then
+    false
+  else
+    let want_len: UInt64 = ((n_bytes * 2i64) as UInt64)
+    if s.byte_len() != want_len then
+      false
+    else
+      repeat max_iters 257 with i: UInt64 = 0u64
+        if i >= want_len then break true end
+        if !is_lower_hex_byte(s.byte_at(i).unwrap_or(0u8)) then break false end
+        continue(i + 1u64)
+      end
+    end
+  end
+end
+
+export pure fn conspectus_valid_pin(signer: Utf8<0, 128>, head: Utf8<0, 128>) -> Bool
+  conspectus_canonical_hex(signer, 32i64) && conspectus_canonical_hex(head, 32i64)
+end
+
+pure fn is_control_scalar(cp: UInt32) -> Bool
+  cp < 32u32 || (cp >= 127u32 && cp <= 159u32)
+end
+
+pure fn has_control_or_backslash_or_glob(s: Utf8<0, 4096>, check_glob: Bool) -> Bool
+  let sc_len: UInt64 = s.scalar_len()
+  repeat max_iters 4097 with i: UInt64 = 0u64
+    if i >= sc_len then break false end
+    let cp: UInt32 = s.scalar_at(i).unwrap_or(0u32)
+    let is_glob: Bool = check_glob && (cp == 42u32 || cp == 63u32 || cp == 91u32 || cp == 93u32)
+    if is_control_scalar(cp) || cp == 92u32 || is_glob then break true end
+    continue(i + 1u64)
+  end
+end
+
+export pure fn conspectus_valid_path(name: Utf8<0, 4096>) -> Bool
+  let blen: UInt64 = name.byte_len()
+  if blen == 0u64 || blen > 4096u64 || str_eq(name, ".") then
+    false
+  else
+    if name.starts_with("/") || name.ends_with("/") || has_control_or_backslash_or_glob(name, false) then
+      false
+    else
+      let segs: Seq<Utf8<0, 4096>, 0, 4097> = name.split("/")
+      if segs.len() > 64u64 then
+        false
+      else
+        fold segs init true max_steps 66 |ok, seg, _idx|
+          if str_eq(seg, "") || str_eq(seg, ".") || str_eq(seg, "..") then
+            fold_break(false)
+          else
+            fold_continue(ok)
+          end
+        end
+      end
+    end
+  end
+end
+
+pure fn path_parent_dir(name: Utf8<0, 4096>) -> Utf8<0, 4096>
+  let n: UInt64 = name.byte_len()
+  if n == 0u64 then
+    "."
+  else
+    let last_slash: Int64 = repeat max_iters 4097 with i: UInt64 = 0u64, last: Int64 = -1i64
+      if i >= n then break last end
+      let b: UInt8 = name.byte_at(i).unwrap_or(0u8)
+      let nxt_last: Int64 = if b == 47u8 then (i as Int64) else last end
+      continue(i + 1u64, nxt_last)
+    end
+    if last_slash <= 0i64 then
+      if last_slash == 0i64 then "/" else "." end
+    else
+      slice_4096(name, 0u64, (last_slash as UInt64))
+    end
+  end
+end
+
+pure fn app_anc(xs: Seq<Utf8<0, 4096>, 0, 64>, p: Utf8<0, 4096>) -> Seq<Utf8<0, 4096>, 0, 64>
+  let r: Result<Seq<Utf8<0, 4096>, 0, 64>, Unit> = xs.append(p)
+  match r Ok(v) -> v Err(_) -> xs end
+end
+
+export pure fn conspectus_path_ancestors(name: Utf8<0, 4096>) -> Seq<Utf8<0, 4096>, 0, 64>
+  repeat max_iters 65 with p: Utf8<0, 4096> = path_parent_dir(name), acc: Seq<Utf8<0, 4096>, 0, 64> = [; cap 64]
+    if str_eq(p, ".") || str_eq(p, "/") then break acc end
+    continue(path_parent_dir(p), app_anc(acc, p))
+  end
+end
+
+pure fn set_add_4096(s: Set<Utf8<0, 4096>, 1024>, v: Utf8<0, 4096>) -> Set<Utf8<0, 4096>, 1024>
+  let r: Result<Set<Utf8<0, 4096>, 1024>, Unit> = s.add(v)
+  match r Ok(n) -> n Err(_) -> s end
+end
+
+export pure fn conspectus_validate_scopes(scopes: Seq<ScopeF5, 0, 1024>, is_nil_slice: Bool) -> CheckF5
+  if is_nil_slice || scopes.len() > 1024u64 then
+    CheckF5 { ok: false, error_msg: "explicit scopes required (at most 1024)" }
+  else
+    let n: UInt64 = scopes.len()
+    let pass1: (Bool, Utf8<0, 4096>, Set<Utf8<0, 4096>, 1024>) = fold scopes init (true, "", set_new<Utf8<0, 4096>, 1024>()) max_steps 1025 |acc, s, idx|
+      if !acc.0 then
+        fold_break(acc)
+      else
+        if !str_eq(s.kind, "file") && !str_eq(s.kind, "directory") && !str_eq(s.kind, "repo") then
+          fold_break((false, cat4096(cat4096("scope ", i64_to_str((idx as Int64))), ": unknown kind"), acc.2))
+        else
+          if !str_eq(s.access, "read") && !str_eq(s.access, "read_write") then
+            fold_break((false, cat4096(cat4096("scope ", i64_to_str((idx as Int64))), ": unknown access"), acc.2))
+          else
+            if str_eq(s.path, ".") && !str_eq(s.kind, "file") then
+              if n > 1u64 then
+                fold_break((false, "root scope overlaps another grant", acc.2))
+              else
+                fold_continue(acc)
+              end
+            else
+              if !conspectus_valid_path(s.path) || has_control_or_backslash_or_glob(s.path, true) || !str_eq(s.path.trim(), s.path) then
+                fold_break((false, cat4096(cat4096("scope ", i64_to_str((idx as Int64))), ": invalid relative path"), acc.2))
+              else
+                if acc.2.has(s.path) then
+                  fold_break((false, cat4096("duplicate scope: ", s.path), acc.2))
+                else
+                  fold_continue((true, "", set_add_4096(acc.2, s.path)))
+                end
+              end
+            end
+          end
+        end
+      end
+    end
+    if !pass1.0 then
+      CheckF5 { ok: false, error_msg: pass1.1 }
+    else
+      let pass2: (Bool, Utf8<0, 4096>) = fold scopes init (true, "") max_steps 1025 |acc, s, _idx|
+        if !acc.0 then
+          fold_break(acc)
+        else
+          let overlap: (Bool, Utf8<0, 4096>) = repeat max_iters 66 with p: Utf8<0, 4096> = path_parent_dir(s.path)
+            if str_eq(p, ".") || str_eq(p, "/") then break (false, "") end
+            if pass1.2.has(p) then break (true, p) end
+            continue(path_parent_dir(p))
+          end
+          if overlap.0 then
+            fold_break((false, cat4096(cat4096("scope ", overlap.1), cat4096(" overlaps ", s.path))))
+          else
+            fold_continue(acc)
+          end
+        end
+      end
+      CheckF5 { ok: pass2.0, error_msg: pass2.1 }
+    end
+  end
+end
+
+pure fn valid_binding_ident(s: Utf8<0, 512>) -> Bool
+  let bl: UInt64 = s.byte_len()
+  if bl > 512u64 || !str_eq(s.trim(), s) then
+    false
+  else
+    let sc: UInt64 = s.scalar_len()
+    repeat max_iters 513 with i: UInt64 = 0u64
+      if i >= sc then break true end
+      let cp: UInt32 = s.scalar_at(i).unwrap_or(0u32)
+      if is_control_scalar(cp) then break false end
+      continue(i + 1u64)
+    end
+  end
+end
+
+export pure fn conspectus_validate_binding(b: BindingF5, is_nil_scopes: Bool) -> CheckF5
+  if str_eq(b.agent, "") || str_eq(b.session, "") || !conspectus_canonical_hex(b.grant, 32i64) || (str_eq(b.reservation, "") != (b.fence == 0u64)) then
+    CheckF5 { ok: false, error_msg: "require session, agent, SHA-256 grant and paired reservation/fence" }
+  else
+    if !valid_binding_ident(b.agent) || !valid_binding_ident(b.session) || !valid_binding_ident(b.run_id) || !valid_binding_ident(b.node) || !valid_binding_ident(b.task) || !valid_binding_ident(b.protocol) || !valid_binding_ident(b.reservation) then
+      CheckF5 { ok: false, error_msg: "invalid binding identifier" }
+    else
+      conspectus_validate_scopes(b.scopes, is_nil_scopes)
+    end
+  end
+end
+
+pure fn scope_access_map(sm: Map<Utf8<0, 4096>, ScopeF5, 1024>, name: Utf8<0, 4096>) -> Utf8<0, 32>
+  let empty_sc: ScopeF5 = ScopeF5 { kind: "", path: "", access: "" }
+  let exact: ScopeF5 = sm.get(name).unwrap_or(empty_sc)
+  if !str_eq(exact.kind, "") && str_eq(exact.kind, "file") then
+    exact.access
+  else
+    repeat max_iters 66 with parent: Utf8<0, 4096> = path_parent_dir(name)
+      let g: ScopeF5 = sm.get(parent).unwrap_or(empty_sc)
+      if !str_eq(g.kind, "") && !str_eq(g.kind, "file") then
+        break g.access
+      end
+      if str_eq(parent, ".") || str_eq(parent, "/") then
+        break ""
+      end
+      continue(path_parent_dir(parent))
+    end
+  end
+end
+
+export pure fn conspectus_valid_file(f: FileF5, empty_digest: Utf8<0, 128>) -> Bool
+  conspectus_valid_path(f.path) && f.mode <= 4095u32 && f.size >= 0i64 && f.size <= 67108864i64 && conspectus_canonical_hex(f.sha256, 32i64) && (f.size != 0i64 || str_eq(f.sha256, empty_digest))
+end
+
+export pure fn conspectus_terminal_event(event: Utf8<0, 32>) -> Bool
+  str_eq(event, "complete") || str_eq(event, "failed") || str_eq(event, "cancelled")
+end
+
+pure fn empty_file() -> FileF5
+  FileF5 { path: "", mode: 0u32, size: 0i64, sha256: "" }
+end
+
+pure fn files_equal(a: FileF5, b: FileF5) -> Bool
+  str_eq(a.path, b.path) && a.mode == b.mode && a.size == b.size && str_eq(a.sha256, b.sha256)
+end
+
+export pure fn conspectus_advance_header(r: RecordHeaderInF5, st: HistoryHeaderInF5) -> CheckF5
+  if r.version != 1i64 || r.sequence != st.steps_count + 1i64 || r.sequence > 4096i64 || (r.sequence == 4096i64 && !conspectus_terminal_event(r.event)) || !str_eq(r.previous, st.ack.head) || r.time_ns <= 0i64 || conspectus_terminal_event(st.ack.event) || !conspectus_canonical_hex(r.signer, 32i64) then
+    CheckF5 { ok: false, error_msg: "invalid event order, version or predecessor" }
+  else
+    if r.sequence == 1i64 then
+      if !str_eq(r.event, "activate") || !r.has_binding || r.changes_count != 0i64 || (r.has_parent && !conspectus_valid_pin(r.parent.signer, r.parent.head)) then
+        CheckF5 { ok: false, error_msg: "invalid activation" }
+      else
+        if r.files_count > 16384i64 then
+          CheckF5 { ok: false, error_msg: "workspace exceeds limits" }
+        else
+          conspectus_validate_binding(r.binding, r.is_nil_scopes)
+        end
+      end
+    else
+      if r.has_binding || r.has_parent || r.files_count != 0i64 || !str_eq(r.signer, st.ack.signer) || r.time_ns < st.last_time_ns || (!str_eq(r.event, "checkpoint") && !conspectus_terminal_event(r.event)) then
+        CheckF5 { ok: false, error_msg: "invalid checkpoint or terminal event" }
+      else
+        if r.changes_count > 16384i64 then
+          CheckF5 { ok: false, error_msg: "workspace exceeds limits" }
+        else
+          CheckF5 { ok: true, error_msg: "" }
+        end
+      end
+    end
+  end
+end
+
+export pure fn conspectus_advance_files_chunk(
+  files: Seq<FileF5, 0, 512>,
+  has_prev: Bool,
+  prev_path: Utf8<0, 4096>,
+  scope_map: Map<Utf8<0, 4096>, ScopeF5, 1024>,
+  empty_digest: Utf8<0, 128>
+) -> FilesChunkOutF5
+  let res: (Bool, Utf8<0, 4096>, Bool, Utf8<0, 4096>) = fold files init (true, "", has_prev, prev_path) max_steps 513 |acc, f, _idx|
+    if !acc.0 then
+      fold_break(acc)
+    else
+      if (acc.2 && cmp_utf8_4096(f.path, acc.3) <= 0i8) || !conspectus_valid_file(f, empty_digest) || str_eq(scope_access_map(scope_map, f.path), "") then
+        fold_break((false, "unordered, invalid or out-of-scope file", acc.2, acc.3))
+      else
+        fold_continue((true, "", true, f.path))
+      end
+    end
+  end
+  FilesChunkOutF5 { ok: res.0, error_msg: res.1, last_path: res.3 }
+end
+
+export pure fn conspectus_apply_change_step(
+  c: ChangeF5,
+  has_prev: Bool,
+  prev_path: Utf8<0, 4096>,
+  has_old: Bool,
+  old: FileF5,
+  scope_map: Map<Utf8<0, 4096>, ScopeF5, 1024>,
+  empty_digest: Utf8<0, 128>
+) -> ChangeStepOutF5
+  let fail: FileF5 = empty_file()
+  if has_prev && cmp_utf8_4096(c.path, prev_path) <= 0i8 then
+    ChangeStepOutF5 { ok: false, error_msg: "unordered or duplicate change", delete_file: false, next_file: fail }
+  else
+    if !conspectus_valid_path(c.path) || !str_eq(scope_access_map(scope_map, c.path), "read_write") then
+      ChangeStepOutF5 { ok: false, error_msg: cat4096("changed path outside writable scope: ", c.path), delete_file: false, next_file: fail }
+    else
+      if (c.has_before != has_old) || (has_old && !files_equal(old, c.before)) || (!c.has_before && !c.has_after) then
+        ChangeStepOutF5 { ok: false, error_msg: "change does not extend prior file", delete_file: false, next_file: fail }
+      else
+        let next_ok: Bool = if c.has_after then
+          conspectus_valid_file(c.after, empty_digest) && str_eq(c.after.path, c.path) && !files_equal(old, c.after)
+        else
+          true
+        end
+        if !next_ok then
+          ChangeStepOutF5 { ok: false, error_msg: "invalid new file", delete_file: false, next_file: fail }
+        else
+          let nxt: FileF5 = if c.has_after then c.after else fail end
+          if c.offset < 0i64 || c.offset > old.size || c.offset > nxt.size || c.removed < 0i64 || c.removed > old.size - c.offset || c.inserted < 0i64 || c.inserted > nxt.size - c.offset || old.size - c.removed != nxt.size - c.inserted then
+            ChangeStepOutF5 { ok: false, error_msg: "invalid changed byte range", delete_file: false, next_file: fail }
+          else
+            let same_bytes: Bool = str_eq(old.sha256, nxt.sha256)
+            let digest_inconsistent: Bool = has_old && c.has_after && ((same_bytes && (c.offset != 0i64 || c.removed != 0i64 || c.inserted != 0i64)) || (!same_bytes && c.removed == 0i64 && c.inserted == 0i64))
+            if digest_inconsistent then
+              ChangeStepOutF5 { ok: false, error_msg: "inconsistent change and file digest", delete_file: false, next_file: fail }
+            else
+              ChangeStepOutF5 { ok: true, error_msg: "", delete_file: !c.has_after, next_file: nxt }
+            end
+          end
+        end
+      end
+    end
+  end
+end
+
+export pure fn conspectus_check_workspace_limits_chunk(
+  acc_in: WorkspaceLimAccF5,
+  items: Seq<WorkspaceLimItemF5, 0, 512>
+) -> WorkspaceLimAccF5
+  fold items init acc_in max_steps 513 |acc, item, _idx|
+    if !acc.ok then
+      fold_break(acc)
+    else
+      let nc: Int64 = acc.count + 1i64
+      let nb: Int64 = acc.total_bytes + item.file_size
+      let np: Int64 = acc.path_bytes + item.path_len
+      if nc > 16384i64 || nb > 67108864i64 || np > 4194304i64 then
+        fold_break(WorkspaceLimAccF5 { ok: false, error_msg: "workspace exceeds limits", count: nc, total_bytes: nb, path_bytes: np })
+      else
+        if item.parent_is_file then
+          fold_break(WorkspaceLimAccF5 { ok: false, error_msg: "file used as directory", count: nc, total_bytes: nb, path_bytes: np })
+        else
+          fold_continue(WorkspaceLimAccF5 { ok: true, error_msg: "", count: nc, total_bytes: nb, path_bytes: np })
+        end
+      end
+    end
+  end
+end
+
+export pure fn conspectus_common_prefix_len(a: Bytes<0, 65536>, b: Bytes<0, 65536>) -> Int64
+  let na: UInt64 = a.len()
+  let nb: UInt64 = b.len()
+  let lim: UInt64 = if na < nb then na else nb end
+  let pref: UInt64 = repeat max_iters 65537 with off: UInt64 = 0u64
+    if off >= lim then break off end
+    if a.at(off).unwrap_or(0u8) != b.at(off).unwrap_or(0u8) then break off end
+    continue(off + 1u64)
+  end
+  (pref as Int64)
+end
+
+export pure fn conspectus_common_suffix_len(a: Bytes<0, 65536>, b: Bytes<0, 65536>) -> Int64
+  let na: UInt64 = a.len()
+  let nb: UInt64 = b.len()
+  let lim: UInt64 = if na < nb then na else nb end
+  let suf: UInt64 = repeat max_iters 65537 with s: UInt64 = 0u64
+    if s >= lim then break s end
+    let ba: UInt8 = a.at(na - 1u64 - s).unwrap_or(0u8)
+    let bb: UInt8 = b.at(nb - 1u64 - s).unwrap_or(0u8)
+    if ba != bb then break s end
+    continue(s + 1u64)
+  end
+  (suf as Int64)
+end
+
+export pure fn conspectus_build_diff_change(
+  path: Utf8<0, 4096>,
+  has_before: Bool,
+  before: FileF5,
+  has_after: Bool,
+  after: FileF5,
+  has_content_match: Bool,
+  pref: Int64,
+  rem_a: Int64,
+  rem_b: Int64
+) -> (Bool, ChangeF5)
+  let zero_ch: ChangeF5 = ChangeF5 { path: path, has_before: has_before, before: before, has_after: has_after, after: after, offset: 0i64, removed: 0i64, inserted: 0i64 }
+  if !has_before && has_after then
+    (true, ChangeF5 { ..zero_ch, inserted: after.size })
+  else
+    if has_before && !has_after then
+      (true, ChangeF5 { ..zero_ch, removed: before.size })
+    else
+      if files_equal(before, after) then
+        (false, zero_ch)
+      else
+        if str_eq(before.sha256, after.sha256) && before.size == after.size then
+          (true, zero_ch)
+        else
+          if has_content_match then
+            (true, ChangeF5 { ..zero_ch, offset: pref, removed: rem_a, inserted: rem_b })
+          else
+            (true, ChangeF5 { ..zero_ch, offset: 0i64, removed: before.size, inserted: after.size })
+          end
+        end
+      end
+    end
+  end
+end
+
+pure fn scopes_equal(a: Seq<ScopeF5, 0, 1024>, b: Seq<ScopeF5, 0, 1024>) -> Bool
+  if a.len() != b.len() then
+    false
+  else
+    let n: UInt64 = a.len()
+    repeat max_iters 1025 with i: UInt64 = 0u64
+      if i >= n then break true end
+      let sa: ScopeF5 = a.get(i).unwrap_or(ScopeF5 { kind: "", path: "", access: "" })
+      let sb: ScopeF5 = b.get(i).unwrap_or(ScopeF5 { kind: "", path: "", access: "" })
+      if !str_eq(sa.kind, sb.kind) || !str_eq(sa.path, sb.path) || !str_eq(sa.access, sb.access) then
+        break false
+      end
+      continue(i + 1u64)
+    end
+  end
+end
+
+export pure fn conspectus_check_parent(
+  child_has_parent: Bool,
+  child_parent: PinF5,
+  child_session: Utf8<0, 512>,
+  child_scopes: Seq<ScopeF5, 0, 1024>,
+  child_original_view: Utf8<0, 128>,
+  parent_ack: AckF5,
+  parent_session: Utf8<0, 512>,
+  parent_scopes: Seq<ScopeF5, 0, 1024>,
+  parent_view: Utf8<0, 128>
+) -> CheckF5
+  if !child_has_parent || !str_eq(parent_ack.event, "complete") || !str_eq(child_parent.signer, parent_ack.signer) || !str_eq(child_parent.head, parent_ack.head) || str_eq(child_session, parent_session) || !scopes_equal(child_scopes, parent_scopes) || !str_eq(child_original_view, parent_view) then
+    CheckF5 { ok: false, error_msg: "parent pin, session, scope or workspace view mismatch" }
+  else
+    CheckF5 { ok: true, error_msg: "" }
+  end
+end
+
+export pure fn conspectus_check_workspace_count(expected_count: Int64, actual_count: Int64) -> CheckF5
+  if expected_count != actual_count then
+    CheckF5 { ok: false, error_msg: "workspace file count mismatch" }
+  else
+    CheckF5 { ok: true, error_msg: "" }
+  end
+end
+
+export pure fn conspectus_check_workspace_chunk(items: Seq<WorkspaceCheckItemF5, 0, 512>) -> CheckF5
+  fold items init CheckF5 { ok: true, error_msg: "" } max_steps 513 |acc, item, _idx|
+    if !acc.ok then
+      fold_break(acc)
+    else
+      if !item.has_expected || !files_equal(item.expected, item.actual) then
+        fold_break(CheckF5 { ok: false, error_msg: cat4096("workspace mismatch for: ", item.actual.path) })
+      else
+        fold_continue(acc)
+      end
+    end
+  end
+end
+
+export pure fn conspectus_trace_init_check(name: Utf8<0, 4096>, offset_in: Int64, history_count: Int64) -> CheckF5
+  if !conspectus_valid_path(name) || offset_in < 0i64 || history_count <= 0i64 then
+    CheckF5 { ok: false, error_msg: "valid file, byte offset and verified history required" }
+  else
+    CheckF5 { ok: true, error_msg: "" }
+  end
+end
+
+export pure fn conspectus_trace_check_history_link(
+  is_first: Bool,
+  child_has_parent: Bool,
+  child_parent: PinF5,
+  child_session: Utf8<0, 512>,
+  child_scopes: Seq<ScopeF5, 0, 1024>,
+  child_original_view: Utf8<0, 128>,
+  cur_ack: AckF5,
+  cur_session: Utf8<0, 512>,
+  cur_scopes: Seq<ScopeF5, 0, 1024>,
+  cur_view: Utf8<0, 128>
+) -> CheckF5
+  if !conspectus_terminal_event(cur_ack.event) then
+    CheckF5 { ok: false, error_msg: "unverified history" }
+  else
+    if is_first then
+      CheckF5 { ok: true, error_msg: "" }
+    else
+      conspectus_check_parent(child_has_parent, child_parent, child_session, child_scopes, child_original_view, cur_ack, cur_session, cur_scopes, cur_view)
+    end
+  end
+end
+
+export pure fn conspectus_trace_check_file_bounds(has_file: Bool, file_size: Int64, offset: Int64) -> CheckF5
+  if !has_file || offset >= file_size then
+    CheckF5 { ok: false, error_msg: "byte outside observed file" }
+  else
+    CheckF5 { ok: true, error_msg: "" }
+  end
+end
+
+export pure fn conspectus_trace_changes_chunk(name: Utf8<0, 4096>, offset_in: Int64, changes: Seq<ChangeF5, 0, 512>) -> TraceChangesChunkOutF5
+  let res: (Bool, Int64, Int64) = fold changes init (false, offset_in, -1i64) max_steps 513 |acc, c, idx|
+    if acc.0 then
+      fold_break(acc)
+    else
+      if !str_eq(c.path, name) || acc.1 < c.offset then
+        fold_continue(acc)
+      else
+        if acc.1 < c.offset + c.inserted then
+          fold_break((true, acc.1, (idx as Int64)))
+        else
+          fold_continue((false, acc.1 + c.removed - c.inserted, -1i64))
+        end
+      end
+    end
+  end
+  TraceChangesChunkOutF5 { hit: res.0, offset: res.1, hit_idx: res.2 }
+end
+
+export pure fn conspectus_observer_prepare_record_meta(has_parent: Bool, parent_pin: PinF5, steps_count: Int64, prev_head: Utf8<0, 128>, signer_hex: Utf8<0, 128>, time_ns: Int64, has_binding: Bool, event: Utf8<0, 32>, head_hex: Utf8<0, 128>) -> RecordMetaOutF5
+  let seq: Int64 = steps_count + 1i64
+  if steps_count < 0i64 || time_ns <= 0i64 then
+    RecordMetaOutF5 { ok: false, error_msg: "invalid sequence or timestamp", sequence: 0i64, next_ack: AckF5 { signer: "", head: "", sequence: 0i64, event: "" } }
+  else
+    if !conspectus_canonical_hex(signer_hex, 32i64) then
+      RecordMetaOutF5 { ok: false, error_msg: "invalid signer key digest", sequence: 0i64, next_ack: AckF5 { signer: "", head: "", sequence: 0i64, event: "" } }
+    else
+      if seq > 1i64 && !conspectus_canonical_hex(prev_head, 32i64) then
+        RecordMetaOutF5 { ok: false, error_msg: "missing previous link digest", sequence: 0i64, next_ack: AckF5 { signer: "", head: "", sequence: 0i64, event: "" } }
+      else
+        if seq == 1i64 && (!has_binding || !str_eq(event, "activate")) then
+          RecordMetaOutF5 { ok: false, error_msg: "first record must activate a binding", sequence: 0i64, next_ack: AckF5 { signer: "", head: "", sequence: 0i64, event: "" } }
+        else
+          if has_parent && (!conspectus_canonical_hex(parent_pin.signer, 32i64) || !conspectus_canonical_hex(parent_pin.head, 32i64)) then
+            RecordMetaOutF5 { ok: false, error_msg: "invalid parent pin", sequence: 0i64, next_ack: AckF5 { signer: "", head: "", sequence: 0i64, event: "" } }
+          else
+            RecordMetaOutF5 {
+              ok: true,
+              error_msg: "",
+              sequence: seq,
+              next_ack: AckF5 { signer: signer_hex, head: head_hex, sequence: seq, event: event }
+            }
+          end
+        end
+      end
+    end
+  end
+end
+
+export pure fn conspectus_check_envelope_record_layout(canonical_eq: Bool, sig_hex: Utf8<0, 256>, signer_hex: Utf8<0, 128>, pin_signer: Utf8<0, 128>, rec_view: Utf8<0, 128>, computed_view: Utf8<0, 128>) -> CheckF5
+  if !canonical_eq then
+    CheckF5 { ok: false, error_msg: "non-canonical record JSON" }
+  else
+    let sr: Result<Utf8<0, 128>, Unit> = sig_hex.byte_slice(0u64, if sig_hex.byte_len() > 128u64 then 128u64 else sig_hex.byte_len() end)
+    let sig128: Utf8<0, 128> = match sr Ok(v) -> v Err(_) -> "" end
+    if sig_hex.byte_len() != 128u64 || !conspectus_canonical_hex(sig128, 64i64) then
+      CheckF5 { ok: false, error_msg: "malformed Ed25519 signature hex" }
+    else
+      if !str_eq(signer_hex, pin_signer) then
+        CheckF5 { ok: false, error_msg: "record signer does not match pinned key" }
+      else
+        if !str_eq(rec_view, computed_view) then
+          CheckF5 { ok: false, error_msg: "workspace digest mismatch" }
+        else
+          CheckF5 { ok: true, error_msg: "" }
+        end
+      end
+    end
+  end
+end
+
+export pure fn conspectus_spec_prop_hex(s: Utf8<0, 64>) -> Bool
+  !conspectus_canonical_hex(s, 32i64) || s.byte_len() == 64u64
+end
+
+export pure fn conspectus_spec_prop_dot(s: Utf8<0, 64>) -> Bool
+  !(str_eq(s, ".") || str_eq(s, "..")) || !conspectus_valid_path(s)
+end
+
+export pure fn conspectus_spec_check_all() -> Bool
+  let p1: Bool = conspectus_valid_path("src/main.go") && !conspectus_valid_path("../secret") && !conspectus_valid_path(".")
+  let s1: Bool = conspectus_validate_scopes([ScopeF5 { kind: "directory", path: "src", access: "read_write" }], false).ok
+  let s2: Bool = !conspectus_validate_scopes([ScopeF5 { kind: "directory", path: "src", access: "read" }, ScopeF5 { kind: "file", path: "src/a.go", access: "read" }], false).ok
+  let lim1: Bool = conspectus_check_workspace_limits_chunk(WorkspaceLimAccF5 { ok: true, error_msg: "", count: 16383i64, total_bytes: 0i64, path_bytes: 0i64 }, [WorkspaceLimItemF5 { file_size: 1i64, path_len: 1i64, parent_is_file: false }]).ok
+  let lim2: Bool = !conspectus_check_workspace_limits_chunk(WorkspaceLimAccF5 { ok: true, error_msg: "", count: 16384i64, total_bytes: 0i64, path_bytes: 0i64 }, [WorkspaceLimItemF5 { file_size: 1i64, path_len: 1i64, parent_is_file: false }]).ok
+  let dp1: Bool = conspectus_common_prefix_len("abcdef".to_bytes(), "abcxyz".to_bytes()) == 3i64 && conspectus_common_suffix_len("xxxyz".to_bytes(), "yyxyz".to_bytes()) == 3i64
+  let ch_sample: ChangeF5 = ChangeF5 { path: "a.go", has_before: true, before: empty_file(), has_after: true, after: empty_file(), offset: 2i64, removed: 1i64, inserted: 4i64 }
+  let tr1: Bool = conspectus_trace_changes_chunk("a.go", 10i64, [ch_sample]).offset == 7i64
+  let tr2: Bool = conspectus_trace_changes_chunk("a.go", 4i64, [ch_sample]).hit
+  let fj1: Bool = str_eq(conspectus_encode_view_file_json(FileF5 { path: "catēna/<a&b>.txt", mode: 420u32, size: 7i64, sha256: "abc" }), "{\"path\":\"catēna/\\u003ca\\u0026b\\u003e.txt\",\"mode\":420,\"size\":7,\"sha256\":\"abc\"}")
+  let sc1: Bool = str_eq(conspectus_encode_scope_json(ScopeF5 { kind: "file", path: "a.go", access: "read" }), "{\"kind\":\"file\",\"path\":\"a.go\",\"access\":\"read\"}")
+  let rh1: Bool = str_eq(conspectus_encode_record_head_json(1i64, "aa", 1i64, "", 10i64, "activate"), "{\"version\":1,\"signer\":\"aa\",\"sequence\":1,\"time_ns\":10,\"event\":\"activate\"")
+  let rt1: Bool = str_eq(conspectus_encode_record_tail_json("vv"), ",\"view\":\"vv\"}") && str_eq(conspectus_encode_envelope_tail_json("ss"), ",\"signature\":\"ss\"}")
+  p1 && s1 && s2 && lim1 && lim2 && dp1 && tr1 && tr2 && fj1 && sc1 && rh1 && rt1
+end

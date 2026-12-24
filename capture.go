@@ -4,13 +4,10 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
-	"fmt"
-	"io/fs"
 	"maps"
-	"path"
 	"slices"
-	"strings"
-	"unicode"
+
+	"github.com/WillBeebe/conspectus/internal/farijournal"
 )
 
 // Bounds apply to one observation, before any bytes are signed or committed.
@@ -26,46 +23,20 @@ const (
 
 // ValidPath checks the exact, portable spelling of a relative file path.
 func ValidPath(name string) bool {
-	return name != "." && len(name) <= MaxPathBytes && fs.ValidPath(name) &&
-		strings.Count(name, "/") < MaxDepth && !strings.ContainsRune(name, '\\') &&
-		strings.IndexFunc(name, unicode.IsControl) < 0
+	ok, err := farijournal.TryConspectusValidPath(name)
+	return err == nil && ok
 }
 
 // ValidateScopes accepts an explicitly empty slice as a view with no files.
 // A grant is a literal file, directory, or repository. No patterns or nested
 // grants are supported. A "." scope includes the whole root, including .git.
 func ValidateScopes(scopes []Scope) error {
-	if scopes == nil || len(scopes) > MaxScopes {
-		return fmt.Errorf("explicit scopes required (at most %d)", MaxScopes)
+	chk, err := farijournal.TryConspectusValidateScopes(toF5Scopes(scopes), scopes == nil)
+	if err != nil {
+		return err
 	}
-	seen := make(map[string]bool, len(scopes))
-	for i, s := range scopes {
-		if s.Kind != "file" && s.Kind != "directory" && s.Kind != "repo" {
-			return fmt.Errorf("scope %d: unknown kind", i)
-		}
-		if s.Access != "read" && s.Access != "read_write" {
-			return fmt.Errorf("scope %d: unknown access", i)
-		}
-		if s.Path == "." && s.Kind != "file" {
-			if len(scopes) > 1 {
-				return errors.New("root scope overlaps another grant")
-			}
-			continue
-		}
-		if !ValidPath(s.Path) || strings.ContainsAny(s.Path, "*?[]") || strings.TrimSpace(s.Path) != s.Path {
-			return fmt.Errorf("scope %d: invalid relative path", i)
-		}
-		if seen[s.Path] {
-			return fmt.Errorf("duplicate scope %q", s.Path)
-		}
-		seen[s.Path] = true
-	}
-	for _, s := range scopes {
-		for p := path.Dir(s.Path); p != "."; p = path.Dir(p) {
-			if seen[p] {
-				return fmt.Errorf("scope %q overlaps %q", p, s.Path)
-			}
-		}
+	if !chk.Ok {
+		return errors.New(chk.ErrorMsg)
 	}
 	return nil
 }
@@ -75,49 +46,97 @@ func fileDigest(content []byte) string {
 	return hex.EncodeToString(sum[:])
 }
 
+func chunkedCommonPrefix(a, b []byte) int64 {
+	const chunk = 65536
+	lim := min(len(a), len(b))
+	var pref int
+	for pref < lim {
+		n := min(chunk, lim-pref)
+		m, err := farijournal.TryConspectusCommonPrefixLen(a[pref:pref+n], b[pref:pref+n])
+		if err != nil {
+			return 0
+		}
+		pref += int(m)
+		if int(m) < n {
+			break
+		}
+	}
+	return int64(pref)
+}
+
+func chunkedCommonSuffix(a, b []byte) int64 {
+	const chunk = 65536
+	endA, endB := len(a), len(b)
+	var suf int
+	for endA > 0 && endB > 0 {
+		n := min(chunk, min(endA, endB))
+		m, err := farijournal.TryConspectusCommonSuffixLen(a[endA-n:endA], b[endB-n:endB])
+		if err != nil {
+			return 0
+		}
+		suf += int(m)
+		endA -= int(m)
+		endB -= int(m)
+		if int(m) < n {
+			break
+		}
+	}
+	return int64(suf)
+}
+
 // Diff computes a single replacement per changed path in lexical order.
 // Common prefix and suffix bytes are excluded without overlap. Multiple
 // edits can therefore include unchanged bytes between them. This convention
 // makes no claim about which actual writes produced the final bytes.
 // Missing or inconsistent file content widens a change to a full replacement.
 func Diff(oldData, newData map[string][]byte, oldFiles, newFiles []File) []Change {
-	byPath := make(map[string]Change, len(oldFiles)+len(newFiles))
-	for _, f := range oldFiles {
-		byPath[f.Path] = Change{Path: f.Path, Before: &f}
-	}
-	for _, f := range newFiles {
-		c := byPath[f.Path]
-		c.Path, c.After = f.Path, &f
-		byPath[f.Path] = c
-	}
-	changes := []Change{}
-	for _, name := range slices.Sorted(maps.Keys(byPath)) {
-		c := byPath[name]
-		switch {
-		case c.Before == nil:
-			c.Inserted = c.After.Size
-		case c.After == nil:
-			c.Removed = c.Before.Size
-		case *c.Before == *c.After:
-			continue
-		case c.Before.SHA256 == c.After.SHA256 && c.Before.Size == c.After.Size:
-			// A permission-only change leaves every byte in place.
-		default:
-			c.Removed, c.Inserted = c.Before.Size, c.After.Size
-			a, b := oldData[name], newData[name]
-			if int64(len(a)) == c.Before.Size && int64(len(b)) == c.After.Size &&
-				fileDigest(a) == c.Before.SHA256 && fileDigest(b) == c.After.SHA256 {
-				for len(a) > 0 && len(b) > 0 && a[0] == b[0] {
-					a, b = a[1:], b[1:]
-					c.Offset++
-				}
-				for len(a) > 0 && len(b) > 0 && a[len(a)-1] == b[len(b)-1] {
-					a, b = a[:len(a)-1], b[:len(b)-1]
-				}
-				c.Removed, c.Inserted = int64(len(a)), int64(len(b))
-			}
-		}
-		changes = append(changes, c)
+	changes, err := diffWithErr(oldData, newData, oldFiles, newFiles)
+	if err != nil {
+		panic(err)
 	}
 	return changes
+}
+
+func diffWithErr(oldData, newData map[string][]byte, oldFiles, newFiles []File) ([]Change, error) {
+	type diffPair struct {
+		hasBefore bool
+		before    farijournal.FileF5
+		hasAfter  bool
+		after     farijournal.FileF5
+	}
+	byPath := make(map[string]diffPair, len(oldFiles)+len(newFiles))
+	for _, f := range oldFiles {
+		byPath[f.Path] = diffPair{hasBefore: true, before: toF5File(f)}
+	}
+	for _, f := range newFiles {
+		p := byPath[f.Path]
+		p.hasAfter, p.after = true, toF5File(f)
+		byPath[f.Path] = p
+	}
+	changes := make([]Change, 0)
+	for _, name := range slices.Sorted(maps.Keys(byPath)) {
+		p := byPath[name]
+		var hasMatch bool
+		var pref, remA, remB int64
+		if p.hasBefore && p.hasAfter && p.before != p.after && (p.before.Sha256 != p.after.Sha256 || p.before.Size != p.after.Size) {
+			a, b := oldData[name], newData[name]
+			if int64(len(a)) == p.before.Size && int64(len(b)) == p.after.Size &&
+				fileDigest(a) == p.before.Sha256 && fileDigest(b) == p.after.Sha256 {
+				hasMatch = true
+				pref = chunkedCommonPrefix(a, b)
+				suf := chunkedCommonSuffix(a[pref:], b[pref:])
+				remA = int64(len(a)) - pref - suf
+				remB = int64(len(b)) - pref - suf
+			}
+		}
+		res, err := farijournal.TryConspectusBuildDiffChange(name, p.hasBefore, p.before, p.hasAfter, p.after, hasMatch, pref, remA, remB)
+		if err != nil {
+			return nil, err
+		}
+		if !res.F0 {
+			continue
+		}
+		changes = append(changes, fromF5Change(res.F1))
+	}
+	return changes, nil
 }

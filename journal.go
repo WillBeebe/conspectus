@@ -11,11 +11,11 @@ import (
 	"fmt"
 	"io"
 	"maps"
-	"path"
 	"slices"
 	"strings"
-	"unicode"
-	"unicode/utf8"
+
+	"github.com/WillBeebe/conspectus/internal/faricli"
+	"github.com/WillBeebe/conspectus/internal/farijournal"
 )
 
 const (
@@ -34,26 +34,24 @@ func digest(domain string, b []byte) string {
 }
 
 func canonicalHex(s string, n int) bool {
-	if len(s) != 2*n || strings.ToLower(s) != s {
-		return false
-	}
-	_, err := hex.DecodeString(s)
-	return err == nil
+	ok, err := farijournal.TryConspectusCanonicalHex(s, int64(n))
+	return err == nil && ok
 }
 
 func (p Pin) valid() bool {
-	return canonicalHex(p.Signer, ed25519.PublicKeySize) && canonicalHex(p.Head, sha256.Size)
+	ok, err := farijournal.TryConspectusValidPin(p.Signer, p.Head)
+	return err == nil && ok
 }
+
 func (b Binding) validate() error {
-	if b.Agent == "" || b.Session == "" || !canonicalHex(b.Grant, sha256.Size) || (b.Reservation == "") != (b.Fence == 0) {
-		return errors.New("require session, agent, SHA-256 grant and paired reservation/fence")
+	chk, err := farijournal.TryConspectusValidateBinding(toF5Binding(b), b.Scopes == nil)
+	if err != nil {
+		return err
 	}
-	for _, s := range []string{b.Agent, b.Session, b.Run, b.Node, b.Task, b.Protocol, b.Reservation} {
-		if !utf8.ValidString(s) || len(s) > 512 || strings.TrimSpace(s) != s || strings.IndexFunc(s, unicode.IsControl) >= 0 {
-			return errors.New("invalid binding identifier")
-		}
+	if !chk.Ok {
+		return errors.New(chk.ErrorMsg)
 	}
-	return ValidateScopes(b.Scopes)
+	return nil
 }
 
 // History is returned only after every line, the final event and both pins
@@ -80,130 +78,222 @@ func (h *History) Binding() Binding {
 	return b
 }
 
-func view(files map[string]File) string {
-	list := make([]File, 0, len(files))
-	for _, key := range slices.Sorted(maps.Keys(files)) {
-		list = append(list, files[key])
+func encodeRecordJSON(r Record) ([]byte, error) {
+	var b bytes.Buffer
+	var err error
+	emit := func(s string, e error) {
+		if err == nil {
+			if e != nil {
+				err = e
+			} else {
+				b.WriteString(s)
+			}
+		}
 	}
-	b, _ := json.Marshal(list)
-	return digest(viewDomain, b)
+	emit(farijournal.TryConspectusEncodeRecordHeadJson(int64(r.Version), r.Signer, int64(r.Sequence), r.Previous, r.TimeNS, r.Event))
+	if r.Binding != nil {
+		emit(`,"binding":`, nil)
+		emit(farijournal.TryConspectusEncodeBindingPrefixJson(toF5Binding(*r.Binding), r.Binding.Scopes == nil))
+		if r.Binding.Scopes != nil {
+			for i, s := range r.Binding.Scopes {
+				if i > 0 {
+					emit(",", nil)
+				}
+				emit(farijournal.TryConspectusEncodeScopeJson(farijournal.ScopeF5{Kind: s.Kind, Path: s.Path, Access: s.Access}))
+			}
+			emit("]}", nil)
+		}
+	}
+	if r.Parent != nil {
+		emit(`,"parent":`, nil)
+		emit(farijournal.TryConspectusEncodePinJson(farijournal.PinF5{Signer: r.Parent.Signer, Head: r.Parent.Head}))
+	}
+	if len(r.Files) > 0 {
+		emit(`,"files":[`, nil)
+		for i, f := range r.Files {
+			if i > 0 {
+				emit(",", nil)
+			}
+			emit(farijournal.TryConspectusEncodeViewFileJson(toF5File(f)))
+		}
+		emit("]", nil)
+	}
+	if len(r.Changes) > 0 {
+		emit(`,"changes":[`, nil)
+		for i, c := range r.Changes {
+			if i > 0 {
+				emit(",", nil)
+			}
+			cp, cerr := farijournal.TryConspectusEncodeChangeParts(c.Path, c.Before != nil, c.After != nil, c.Offset, c.Removed, c.Inserted)
+			emit(cp.Prefix, cerr)
+			if c.Before != nil {
+				emit(farijournal.TryConspectusEncodeViewFileJson(toF5File(*c.Before)))
+			}
+			emit(cp.Mid, nil)
+			if c.After != nil {
+				emit(farijournal.TryConspectusEncodeViewFileJson(toF5File(*c.After)))
+			}
+			emit(cp.Tail, nil)
+		}
+		emit("]", nil)
+	}
+	emit(farijournal.TryConspectusEncodeRecordTailJson(r.View))
+	return b.Bytes(), err
 }
 
-type scopeMap map[string]Scope
+func encodeEnvelopeJSON(payload []byte, sigHex string) ([]byte, error) {
+	tail, err := farijournal.TryConspectusEncodeEnvelopeTailJson(sigHex)
+	if err != nil {
+		return nil, err
+	}
+	return append(append(append([]byte(`{"record":`), payload...), tail...), []byte{}...), nil
+}
 
-func (sc scopeMap) access(name string) string {
-	if g, ok := sc[name]; ok && g.Kind == "file" {
-		return g.Access
-	}
-	for parent := path.Dir(name); ; parent = path.Dir(parent) {
-		if g, ok := sc[parent]; ok && g.Kind != "file" {
-			return g.Access
+func view(files map[string]File) string {
+	h := sha256.New()
+	h.Write([]byte(viewDomain))
+	h.Write([]byte("["))
+	for i, key := range slices.Sorted(maps.Keys(files)) {
+		if i > 0 {
+			h.Write([]byte(","))
 		}
-		if parent == "." {
-			return ""
+		enc, err := farijournal.TryConspectusEncodeViewFileJson(toF5File(files[key]))
+		if err != nil {
+			panic(err)
 		}
+		h.Write([]byte(enc))
 	}
+	h.Write([]byte("]"))
+	return hex.EncodeToString(h.Sum(nil))
 }
 
 func validFile(f File) bool {
-	return ValidPath(f.Path) && f.Mode <= 07777 && f.Size >= 0 && f.Size <= MaxCaptureBytes && canonicalHex(f.SHA256, sha256.Size) &&
-		(f.Size != 0 || f.SHA256 == fileDigest(nil))
-}
-
-func (c Change) apply(files map[string]File, sc scopeMap) error {
-	if !ValidPath(c.Path) || sc.access(c.Path) != "read_write" {
-		return fmt.Errorf("changed path outside writable scope: %q", c.Path)
-	}
-	old, has := files[c.Path]
-	if (c.Before != nil) != has || has && old != *c.Before || c.Before == nil && c.After == nil {
-		return errors.New("change does not extend prior file")
-	}
-	var next File
-	if c.After != nil {
-		next = *c.After
-		if !validFile(next) || next.Path != c.Path || old == next {
-			return errors.New("invalid new file")
-		}
-	}
-	if c.Offset < 0 || c.Offset > old.Size || c.Offset > next.Size ||
-		c.Removed < 0 || c.Removed > old.Size-c.Offset || c.Inserted < 0 || c.Inserted > next.Size-c.Offset ||
-		old.Size-c.Removed != next.Size-c.Inserted {
-		return errors.New("invalid changed byte range")
-	}
-	if has && c.After != nil {
-		sameBytes := old.SHA256 == next.SHA256
-		if sameBytes && (c.Offset != 0 || c.Removed != 0 || c.Inserted != 0) || !sameBytes && c.Removed == 0 && c.Inserted == 0 {
-			return errors.New("inconsistent change and file digest")
-		}
-	}
-	if c.After == nil {
-		delete(files, c.Path)
-	} else {
-		files[c.Path] = next
-	}
-	return nil
+	ok, err := farijournal.TryConspectusValidFile(toF5File(f), fileDigest(nil))
+	return err == nil && ok
 }
 
 func terminal(event string) bool {
-	return event == "complete" || event == "failed" || event == "cancelled"
+	ok, err := farijournal.TryConspectusTerminalEvent(event)
+	return err == nil && ok
 }
 
 // advance consumes one record in an isolated state. A validation error
 // invalidates the entire reader/writer, even if an earlier prefix was valid.
 func (h *History) advance(r Record) error {
-	if r.Version != 1 || r.Sequence != len(h.steps)+1 || r.Sequence > MaxRecords || (r.Sequence == MaxRecords && !terminal(r.Event)) || r.Previous != h.ack.Head ||
-		r.TimeNS <= 0 || terminal(h.ack.Event) || !canonicalHex(r.Signer, ed25519.PublicKeySize) {
-		return errors.New("invalid event order, version or predecessor")
+	var lastNS int64
+	if len(h.steps) > 0 {
+		lastNS = h.steps[len(h.steps)-1].timeNS
 	}
+	rHasBind, isNilScopes, bF5 := false, false, farijournal.BindingF5{}
+	if r.Binding != nil {
+		rHasBind = true
+		isNilScopes = r.Binding.Scopes == nil
+		bF5 = toF5Binding(*r.Binding)
+	}
+	rHasParent, rParent := toF5Pin(r.Parent)
+	if chk, err := farijournal.TryConspectusAdvanceHeader(
+		farijournal.RecordHeaderInF5{
+			Version: int64(r.Version), Signer: r.Signer, Sequence: int64(r.Sequence),
+			Previous: r.Previous, TimeNs: r.TimeNS, Event: r.Event,
+			HasBinding: rHasBind, Binding: bF5, IsNilScopes: isNilScopes,
+			HasParent: rHasParent, Parent: rParent,
+			FilesCount: int64(len(r.Files)), ChangesCount: int64(len(r.Changes)),
+		},
+		farijournal.HistoryHeaderInF5{Ack: toF5Ack(h.ack), StepsCount: int64(len(h.steps)), LastTimeNs: lastNS},
+	); err != nil {
+		return err
+	} else if !chk.Ok {
+		return errors.New(chk.ErrorMsg)
+	}
+	scopes, nextFiles := h.binding.Scopes, maps.Clone(h.files)
 	if r.Sequence == 1 {
-		if r.Event != "activate" || r.Binding == nil || len(r.Changes) != 0 || r.Parent != nil && !r.Parent.valid() {
-			return errors.New("invalid activation")
-		}
-		if err := r.Binding.validate(); err != nil {
-			return err
-		}
-		h.binding = *r.Binding
-		h.parent = r.Parent
-		h.files = make(map[string]File)
-	} else if r.Binding != nil || r.Parent != nil || len(r.Files) != 0 || r.Signer != h.ack.Signer ||
-		r.TimeNS < h.steps[len(h.steps)-1].timeNS || r.Event != "checkpoint" && !terminal(r.Event) {
-		return errors.New("invalid checkpoint or terminal event")
+		scopes, nextFiles = r.Binding.Scopes, make(map[string]File, len(r.Files))
+	} else if nextFiles == nil {
+		nextFiles = make(map[string]File)
 	}
-	sc := scopeMap{}
-	for _, g := range h.binding.Scopes {
-		sc[g.Path] = g
+	scopeMap, emptyDig := f5ScopeMap(scopes), fileDigest(nil)
+	hasPrev, prevPath := false, ""
+	for start := 0; start < len(r.Files); start += 512 {
+		end := min(start+512, len(r.Files))
+		chunk := make([]farijournal.FileF5, end-start)
+		for i, f := range r.Files[start:end] {
+			chunk[i], nextFiles[f.Path] = toF5File(f), f
+		}
+		out, ferr := farijournal.TryConspectusAdvanceFilesChunk(chunk, hasPrev, prevPath, scopeMap, emptyDig)
+		if ferr != nil {
+			return ferr
+		} else if !out.Ok {
+			return errors.New(out.ErrorMsg)
+		}
+		hasPrev, prevPath = true, out.LastPath
 	}
-	previous := ""
-	for _, f := range r.Files {
-		if f.Path <= previous || !validFile(f) || sc.access(f.Path) == "" {
-			return errors.New("unordered, invalid or out-of-scope file")
+	prevPath = ""
+	checkAncestors := r.Sequence == 1
+	for i, c := range r.Changes {
+		oldFile, hasOld := nextFiles[c.Path]
+		step, cerr := farijournal.TryConspectusApplyChangeStep(toF5Change(c), i > 0, prevPath, hasOld, toF5File(oldFile), scopeMap, emptyDig)
+		if cerr != nil {
+			return cerr
+		} else if !step.Ok {
+			return errors.New(step.ErrorMsg)
 		}
-		h.files[f.Path] = f
-		previous = f.Path
+		prevPath = c.Path
+		if step.DeleteFile {
+			delete(nextFiles, c.Path)
+		} else {
+			if !hasOld {
+				checkAncestors = true
+			}
+			nextFiles[c.Path] = fromF5File(step.NextFile)
+		}
 	}
-	for _, c := range r.Changes {
-		if c.Path <= previous {
-			return errors.New("unordered or duplicate change")
+	limAcc := farijournal.WorkspaceLimAccF5{Ok: true}
+	var limBatch []farijournal.WorkspaceLimItemF5
+	flushLim := func() error {
+		if len(limBatch) == 0 {
+			return nil
 		}
-		if err := c.apply(h.files, sc); err != nil {
-			return err
+		var lerr error
+		limAcc, lerr = farijournal.TryConspectusCheckWorkspaceLimitsChunk(limAcc, limBatch)
+		limBatch = limBatch[:0]
+		if lerr != nil {
+			return lerr
+		} else if !limAcc.Ok {
+			return errors.New(limAcc.ErrorMsg)
 		}
-		previous = c.Path
+		return nil
 	}
-	var total int64
-	var paths int
-	for name, f := range h.files {
-		total += f.Size
-		paths += len(name)
-		if total > MaxCaptureBytes || paths > MaxManifestPathsBytes || len(h.files) > MaxEntries {
-			return errors.New("workspace exceeds limits")
+	for p, f := range nextFiles {
+		parentIsFile := false
+		if checkAncestors && strings.Contains(p, "/") {
+			ancs, aerr := farijournal.TryConspectusPathAncestors(p)
+			if aerr != nil {
+				return aerr
+			}
+			for _, anc := range ancs {
+				if _, exists := nextFiles[anc]; exists {
+					parentIsFile = true
+					break
+				}
+			}
 		}
-		for p := path.Dir(name); p != "."; p = path.Dir(p) {
-			if _, ok := h.files[p]; ok {
-				return errors.New("file used as directory")
+		limBatch = append(limBatch, farijournal.WorkspaceLimItemF5{FileSize: f.Size, PathLen: int64(len(p)), ParentIsFile: parentIsFile})
+		if len(limBatch) == 512 {
+			if err := flushLim(); err != nil {
+				return err
 			}
 		}
 	}
+	if err := flushLim(); err != nil {
+		return err
+	}
+	if r.Sequence == 1 {
+		b := *r.Binding
+		b.Scopes = slices.Clone(b.Scopes)
+		h.binding = b
+		h.parent = r.Parent
+	}
+	h.files = nextFiles
 	if r.Sequence == 1 {
 		h.original = view(h.files)
 	}
@@ -211,7 +301,13 @@ func (h *History) advance(r Record) error {
 }
 
 func (h *History) accept(r Record, line []byte) Ack {
-	h.ack = Ack{Pin: Pin{Signer: r.Signer, Head: digest(headDomain, line)}, Sequence: r.Sequence, Event: r.Event}
+	head := digest(headDomain, line)
+	_, pp := toF5Pin(h.parent)
+	meta, err := farijournal.TryConspectusObserverPrepareRecordMeta(h.parent != nil, pp, int64(len(h.steps)), h.ack.Head, r.Signer, r.TimeNS, r.Binding != nil, r.Event, head)
+	if err != nil || !meta.Ok {
+		panic("conspectus: prepare record meta failed")
+	}
+	h.ack = Ack{Pin: Pin{Signer: meta.NextAck.Signer, Head: meta.NextAck.Head}, Sequence: int(meta.NextAck.Sequence), Event: meta.NextAck.Event}
 	h.steps = append(h.steps, step{h.ack, r.TimeNS, r.Changes})
 	return h.ack
 }
@@ -230,10 +326,11 @@ func Verify(src io.Reader, pin Pin) (*History, error) {
 	for {
 		line, err := in.ReadBytes('\n')
 		size += len(line)
-		if size > MaxJournalBytes {
-			return nil, errors.New("journal too large")
-		}
-		if err == io.EOF && len(line) == 0 {
+		if lb, lberr := faricli.TryConspectusVerifyLineBounds(int64(size), MaxJournalBytes, err == io.EOF, int64(len(line))); lberr != nil {
+			return nil, lberr
+		} else if !lb.Ok {
+			return nil, errors.New(lb.ErrorMsg)
+		} else if lb.ErrorMsg == "eof" {
 			break
 		}
 		if err != nil {
@@ -244,25 +341,37 @@ func Verify(src io.Reader, pin Pin) (*History, error) {
 		if json.Unmarshal(line, &env) != nil {
 			return nil, errors.New("invalid record JSON")
 		}
-		canonical, _ := json.Marshal(env)
-		if !bytes.Equal(canonical, line) || !canonicalHex(env.Signature, ed25519.SignatureSize) || env.Record.Signer != pin.Signer {
+		payload, perr := encodeRecordJSON(env.Record)
+		var canonical []byte
+		if perr == nil {
+			canonical, perr = encodeEnvelopeJSON(payload, env.Signature)
+		}
+		if perr != nil {
 			return nil, errors.New("unexpected signer or noncanonical record")
 		}
+		if chk, cerr := faricli.TryConspectusVerifyEnvelopeHeader(bytes.Equal(canonical, line), canonicalHex(env.Signature, ed25519.SignatureSize), env.Record.Signer, pin.Signer); cerr != nil {
+			return nil, cerr
+		} else if !chk.Ok {
+			return nil, errors.New(chk.ErrorMsg)
+		}
 		sig, _ := hex.DecodeString(env.Signature)
-		payload, _ := json.Marshal(env.Record)
 		if !ed25519.Verify(pub, append([]byte(signDomain), payload...), sig) {
 			return nil, errors.New("signature mismatch")
 		}
 		if err := h.advance(env.Record); err != nil {
 			return nil, err
 		}
-		if env.Record.View != view(h.files) {
-			return nil, errors.New("workspace digest mismatch")
+		if chk, cerr := farijournal.TryConspectusCheckEnvelopeRecordLayout(bytes.Equal(canonical, line), env.Signature, env.Record.Signer, pin.Signer, env.Record.View, view(h.files)); cerr != nil {
+			return nil, cerr
+		} else if !chk.Ok {
+			return nil, errors.New(chk.ErrorMsg)
 		}
 		h.accept(env.Record, line)
 	}
-	if !terminal(h.ack.Event) || h.ack.Pin != pin {
-		return nil, errors.New("journal incomplete or terminal pin mismatch")
+	if chk, cerr := faricli.TryConspectusVerifyFinalState(h.ack.Event, terminal(h.ack.Event), h.ack.Signer, h.ack.Head, pin.Signer, pin.Head); cerr != nil {
+		return nil, cerr
+	} else if !chk.Ok {
+		return nil, errors.New(chk.ErrorMsg)
 	}
 	return h, nil
 }

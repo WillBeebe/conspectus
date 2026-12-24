@@ -14,6 +14,8 @@ import (
 	"strings"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/WillBeebe/conspectus/internal/faricli"
 )
 
 const captureFlags = unix.O_RDONLY | unix.O_CLOEXEC | unix.O_NOFOLLOW | unix.O_NONBLOCK | unix.O_NOCTTY
@@ -59,7 +61,7 @@ func Capture(ctx context.Context, root string, scopes []Scope) (map[string][]byt
 // The workspace itself may be a separate volume. Resolve every root
 // component without links, then enforce same-mount descent inside the root.
 func openCaptureRoot(root string) (int, error) {
-	if !filepath.IsAbs(root) || root == "/" || filepath.Clean(root) != root {
+	if chk, err := faricli.TryConspectusCliCheckRoot(root, filepath.Clean(root)); err != nil || !chk.Ok {
 		return -1, errors.New("canonical absolute directory below / required")
 	}
 	const flags = captureFlags | unix.O_DIRECTORY
@@ -97,8 +99,11 @@ func (o *observation) captureScope(ctx context.Context, root int, s Scope) error
 }
 
 func sameEntry(a, b *unix.Stat_t) bool {
-	return a.Dev == b.Dev && a.Ino == b.Ino && a.Mode == b.Mode && a.Nlink == b.Nlink &&
-		a.Size == b.Size && a.Mtim == b.Mtim && a.Ctim == b.Ctim
+	ok, err := faricli.TryConspectusCaptureSameEntry(
+		a.Dev == b.Dev, a.Ino == b.Ino, a.Mode == b.Mode, a.Nlink == b.Nlink,
+		a.Size == b.Size, a.Mtim == b.Mtim, a.Ctim == b.Ctim,
+	)
+	return err == nil && ok
 }
 
 // An empty kind means this is a descendant of a directory grant. Only an
@@ -109,7 +114,11 @@ func (o *observation) entry(ctx context.Context, parent int, name, rel, kind str
 	}
 	o.entries++
 	o.pathBytes += len(rel)
-	if o.entries > MaxEntries || o.pathBytes > MaxManifestPathsBytes || (rel != "." && !ValidPath(rel)) {
+	if chk, cerr := faricli.TryConspectusCaptureEntryCheck(faricli.CaptureEntryCheckInF5{
+		Entries: int64(o.entries), MaxEntries: MaxEntries,
+		PathBytes: int64(o.pathBytes), MaxPathBytes: MaxManifestPathsBytes,
+		IsRootDot: rel == ".", ValidRel: ValidPath(rel),
+	}); cerr != nil || !chk.Ok {
 		return errors.New("invalid path or workspace traversal limit exceeded")
 	}
 	var initial, current unix.Stat_t
@@ -120,25 +129,19 @@ func (o *observation) entry(ctx context.Context, parent int, name, rel, kind str
 		}
 		return err
 	}
+	fchk, ferr := faricli.TryConspectusCaptureFileStatCheck(faricli.CaptureFileStatInF5{
+		IsDir: initial.Mode&unix.S_IFMT == unix.S_IFDIR, IsReg: initial.Mode&unix.S_IFMT == unix.S_IFREG,
+		GrantKind: kind, Nlink: uint64(initial.Nlink), FileSize: initial.Size, RemainingBytes: MaxCaptureBytes - o.size,
+	})
+	if ferr != nil {
+		return ferr
+	}
+	if !fchk.Ok {
+		return errors.New(fchk.ErrorMsg)
+	}
 	flags := captureFlags
-	switch initial.Mode & unix.S_IFMT {
-	case unix.S_IFDIR:
-		if kind == "file" {
-			return errors.New("expected regular file")
-		}
+	if fchk.WantDir {
 		flags |= unix.O_DIRECTORY
-	case unix.S_IFREG:
-		if kind != "" && kind != "file" {
-			return errors.New("expected directory")
-		}
-		if initial.Nlink != 1 {
-			return errors.New("file has multiple links")
-		}
-		if initial.Size < 0 || initial.Size > MaxCaptureBytes-o.size {
-			return errors.New("workspace byte limit exceeded")
-		}
-	default:
-		return errors.New("links and special files are unsupported")
 	}
 	fd, err := openEntry(parent, name, flags)
 	if err != nil {
@@ -149,12 +152,14 @@ func (o *observation) entry(ctx context.Context, parent int, name, rel, kind str
 	if err := unix.Fstat(fd, &current); err != nil {
 		return err
 	}
-	if !sameEntry(&initial, &current) || o.seen[current.Ino] {
-		return errors.New("changed or aliased workspace entry")
+	if chk, cerr := faricli.TryConspectusCapturePostOpenCheck(sameEntry(&initial, &current), o.seen[current.Ino]); cerr != nil {
+		return cerr
+	} else if !chk.Ok {
+		return errors.New(chk.ErrorMsg)
 	}
 	o.seen[current.Ino] = true
-	if flags&unix.O_DIRECTORY != 0 {
-		if kind == "repo" {
+	if fchk.WantDir {
+		if fchk.CheckRepoGit {
 			var git unix.Stat_t
 			if unix.Fstatat(fd, ".git", &git, unix.AT_SYMLINK_NOFOLLOW) != nil || git.Mode&unix.S_IFMT != unix.S_IFDIR {
 				return errors.New("repository requires a local .git directory")
@@ -176,8 +181,11 @@ func (o *observation) entry(ctx context.Context, parent int, name, rel, kind str
 			rest = rest[n:]
 		}
 		var more [1]byte
-		if n, err := f.Read(more[:]); n != 0 || err != io.EOF {
-			return errors.New("file contents differ from advertised size")
+		n, rerr := f.Read(more[:])
+		if chk, cerr := faricli.TryConspectusCaptureRegPostReadCheck(int64(n), rerr == io.EOF); cerr != nil {
+			return cerr
+		} else if !chk.Ok {
+			return errors.New(chk.ErrorMsg)
 		}
 		o.size += initial.Size
 		o.data[rel] = buf

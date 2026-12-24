@@ -8,12 +8,12 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 
 	cs "github.com/WillBeebe/conspectus"
+	"github.com/WillBeebe/conspectus/internal/faricli"
 )
 
 // Simulate the observations of two operators. Only the scoped workspace,
@@ -30,23 +30,26 @@ func demo(ctx context.Context, out io.Writer) error {
 	}
 	var prior *cs.History
 	var pins []cs.Ack
-	content := "retries=3\n"
-	for i, agent := range []string{"builder", "reviewer"} {
-		root := filepath.Join(dir, agent)
+	for i := 0; i < 2; i++ {
+		plan, perr := faricli.TryConspectusDemoStepPlan(int64(i))
+		if perr != nil {
+			return perr
+		}
+		root := filepath.Join(dir, plan.Agent)
 		if err := os.Mkdir(root, 0700); err != nil {
 			return err
 		}
-		name := filepath.Join(root, "settings")
-		if err := os.WriteFile(name, []byte(content), 0600); err != nil {
+		name := filepath.Join(root, plan.ScopePath)
+		if err := os.WriteFile(name, []byte(plan.InitialContent), 0600); err != nil {
 			return err
 		}
 		_, key, err := ed25519.GenerateKey(rand.Reader)
 		if err != nil {
 			return err
 		}
-		sum := sha256.Sum256([]byte("example grant for " + agent))
-		b := cs.Binding{Session: fmt.Sprintf("demo-%d", i+1), Agent: agent, Grant: hex.EncodeToString(sum[:]), Scopes: []cs.Scope{{Kind: "file", Path: "settings", Access: "read_write"}}}
-		f, err := stateFile(filepath.Join(dir, agent+".jsonl"), true)
+		sum := sha256.Sum256([]byte("example grant for " + plan.Agent))
+		b := cs.Binding{Session: plan.Session, Agent: plan.Agent, Grant: hex.EncodeToString(sum[:]), Scopes: []cs.Scope{{Kind: plan.ScopeKind, Path: plan.ScopePath, Access: plan.ScopeAccess}}}
+		f, err := stateFile(filepath.Join(dir, plan.Agent+".jsonl"), true)
 		if err != nil {
 			return err
 		}
@@ -55,12 +58,7 @@ func demo(ctx context.Context, out io.Writer) error {
 		if err != nil {
 			return err
 		}
-		if i == 0 {
-			content = "retries=5\n"
-		} else {
-			content = "# reviewed\n" + content
-		}
-		if err := os.WriteFile(name, []byte(content), 0600); err != nil {
+		if err := os.WriteFile(name, []byte(plan.UpdatedContent), 0600); err != nil {
 			return err
 		}
 		ack, err := o.Observe(ctx, "complete")
@@ -82,18 +80,22 @@ func demo(ctx context.Context, out io.Writer) error {
 		if err := h.CheckWorkspace(ctx, root); err != nil {
 			return err
 		}
-		trace, err := cs.Trace("settings", int64(len("# reviewed\nretries=")), h, prior)
+		trace, err := cs.Trace(plan.ScopePath, int64(len("# reviewed\nretries=")), h, prior)
 		if err != nil {
 			return err
 		}
-		if trace.Agent != "builder" || trace.Offset != 8 {
-			return errors.New("unexpected attribution")
+		if chk, cerr := faricli.TryConspectusDemoCheckTrace(trace.Agent, trace.Offset, plan.ExpectedTraceAgent, plan.ExpectedTraceOffset); cerr != nil {
+			return cerr
+		} else if !chk.Ok {
+			return errors.New(chk.ErrorMsg)
 		}
-		if err := os.WriteFile(name, []byte("retries=9\n"), 0600); err != nil {
+		if err := os.WriteFile(name, []byte(plan.TamperContent), 0600); err != nil {
 			return err
 		}
-		if h.CheckWorkspace(ctx, root) == nil {
-			return errors.New("unexpected substituted workspace")
+		if chk, cerr := faricli.TryConspectusDemoTamperRejected(h.CheckWorkspace(ctx, root) == nil); cerr != nil {
+			return cerr
+		} else if !chk.Ok {
+			return errors.New(chk.ErrorMsg)
 		}
 		return json.NewEncoder(out).Encode(map[string]any{"verified": pins, "trace": trace, "substitution_rejected": true})
 	}

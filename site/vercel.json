@@ -4,6 +4,18 @@
   "buildCommand": "",
   "installCommand": "",
   "outputDirectory": ".",
+  "redirects": [
+    {
+      "source": "/",
+      "destination": "https://speculum.fyi/",
+      "permanent": true
+    },
+    {
+      "source": "/:path*",
+      "destination": "https://speculum.fyi/",
+      "permanent": true
+    }
+  ],
   "headers": [
     {
       "source": "/(.*)",

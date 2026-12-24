@@ -19,6 +19,7 @@ import (
 	"unicode/utf8"
 
 	cs "github.com/WillBeebe/conspectus"
+	"github.com/WillBeebe/conspectus/internal/faricli"
 	"golang.org/x/sys/unix"
 )
 
@@ -47,14 +48,21 @@ func (s *source) flags(f *flag.FlagSet, prefix string) {
 	f.StringVar(&s.head, prefix+"head", "", "pinned terminal digest")
 }
 func (s source) load() (*cs.History, error) {
-	if s.path == "" || s.signer == "" || s.head == "" {
-		return nil, errors.New("journal, signer and head are all required")
+	if chk, err := faricli.TryConspectusVerifySourceReq(s.path, s.signer, s.head); err != nil {
+		return nil, err
+	} else if !chk.Ok {
+		return nil, errors.New(chk.ErrorMsg)
 	}
 	// Check before opening to avoid devices, then verify the pinned descriptor.
 	// Nonblocking mode also prevents waiting on a substituted FIFO.
 	leaf, err := os.Lstat(s.path)
-	if err != nil || !leaf.Mode().IsRegular() || leaf.Size() > cs.MaxJournalBytes {
+	if err != nil {
 		return nil, errors.New("expected a bounded regular journal")
+	}
+	if chk, cerr := faricli.TryConspectusVerifySourceStat(leaf.Mode().IsRegular(), true, leaf.Size(), cs.MaxJournalBytes); cerr != nil {
+		return nil, cerr
+	} else if !chk.Ok {
+		return nil, errors.New(chk.ErrorMsg)
 	}
 	f, err := os.OpenFile(s.path, os.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_NOCTTY, 0)
 	if err != nil {
@@ -62,49 +70,61 @@ func (s source) load() (*cs.History, error) {
 	}
 	defer f.Close()
 	info, err := f.Stat()
-	if err != nil || !os.SameFile(leaf, info) || !info.Mode().IsRegular() || info.Size() > cs.MaxJournalBytes {
+	if err != nil {
 		return nil, errors.New("expected a bounded regular journal")
+	}
+	if chk, cerr := faricli.TryConspectusVerifySourceStat(info.Mode().IsRegular(), os.SameFile(leaf, info), info.Size(), cs.MaxJournalBytes); cerr != nil {
+		return nil, cerr
+	} else if !chk.Ok {
+		return nil, errors.New(chk.ErrorMsg)
 	}
 	return cs.Verify(f, cs.Pin{Signer: s.signer, Head: s.head})
 }
 
 func run(ctx context.Context, args []string, in io.Reader, out io.Writer) error {
-	if len(args) == 0 {
+	var action string
+	if len(args) > 0 {
+		action = args[0]
+	}
+	plan, cerr := faricli.TryConspectusCliPlanAction(int64(len(args)), action)
+	if cerr != nil {
 		return errors.New(usage)
 	}
-	action := args[0]
+	if !plan.Valid {
+		if plan.ErrorMsg == "usage" {
+			return errors.New(usage)
+		}
+		return errors.New(plan.ErrorMsg)
+	}
+	if plan.IsHelp {
+		_, err := fmt.Fprintln(out, usage)
+		return err
+	}
+	if plan.IsDemo {
+		return demo(ctx, out)
+	}
 	f := flag.NewFlagSet(action, flag.ContinueOnError)
 	var src, parent source
 	var key, root, grant, name string
 	var offset int64
-	switch action {
-	case "help", "--help", "-h":
-		_, err := fmt.Fprintln(out, usage)
-		return err
-	case "keygen", "observe":
+	if plan.NeedKeyFlag {
 		f.StringVar(&key, "key", "", "absolute private key path")
-		if action == "observe" {
-			f.StringVar(&src.path, "journal", "", "absolute new journal path")
-		}
-	case "trace", "verify":
+	}
+	if plan.NeedJournalFlag {
+		f.StringVar(&src.path, "journal", "", "absolute new journal path")
+	}
+	if plan.NeedSrcFlags {
 		src.flags(f, "")
 		f.StringVar(&grant, "grant", "", "expected grant digest")
 		if action == "trace" {
 			f.StringVar(&name, "path", "", "relative file path")
 			f.Int64Var(&offset, "offset", -1, "zero-based byte offset")
 		}
-	case "demo":
-		if len(args) != 1 {
-			return errors.New("demo takes no arguments")
-		}
-		return demo(ctx, out)
-	default:
-		return errors.New(usage)
 	}
-	if action != "keygen" {
+	if plan.NeedParentFlags {
 		parent.flags(f, "parent-")
 	}
-	if action == "observe" || action == "verify" {
+	if plan.NeedRootFlag {
 		f.StringVar(&root, "root", "", "workspace root")
 	}
 	if err := f.Parse(args[1:]); err != nil {
@@ -113,11 +133,15 @@ func run(ctx context.Context, args []string, in io.Reader, out io.Writer) error 
 		}
 		return err
 	}
-	if f.NArg() != 0 {
-		return errors.New("unexpected positional arguments")
+	post, perr := faricli.TryConspectusCliPostParseAction(action, int64(f.NArg()))
+	if perr != nil {
+		return perr
+	}
+	if !post.Ok {
+		return errors.New(post.ErrorMsg)
 	}
 	enc := json.NewEncoder(out)
-	if action == "keygen" {
+	if post.IsKeygen {
 		pub, priv, err := ed25519.GenerateKey(rand.Reader)
 		if err != nil {
 			return err
@@ -130,23 +154,26 @@ func run(ctx context.Context, args []string, in io.Reader, out io.Writer) error 
 	}
 	var prev *cs.History
 	var err error
-	if parent != (source{}) {
+	if hasParent, _ := faricli.TryConspectusCliHasParentSource(parent.path != "", parent.signer != "", parent.head != ""); hasParent {
 		prev, err = parent.load()
 		if err != nil {
 			return fmt.Errorf("verify parent: %w", err)
 		}
 	}
 	if root != "" {
-		if !filepath.IsAbs(root) || root == "/" || filepath.Clean(root) != root {
+		if chk, err := faricli.TryConspectusCliCheckRoot(root, filepath.Clean(root)); err != nil || !chk.Ok {
 			return errors.New("root must be a canonical absolute directory below /")
 		}
 		resolved, err := filepath.EvalSymlinks(root)
-		if err != nil || resolved != root {
+		if err != nil {
+			return errors.New("root must exist and contain no symbolic links")
+		}
+		if chk, cerr := faricli.TryConspectusCliCheckRootEval(resolved, root); cerr != nil || !chk.Ok {
 			return errors.New("root must exist and contain no symbolic links")
 		}
 	}
-	if action == "observe" {
-		if root == "" || inside(root, key) || inside(root, src.path) {
+	if post.IsObserve {
+		if chk, err := faricli.TryConspectusCliCheckObservePaths(root, key, src.path); err != nil || !chk.Ok {
 			return errors.New("root required, keep key and journal outside workspace")
 		}
 		return observe(ctx, in, enc, root, key, src.path, prev)
@@ -155,7 +182,7 @@ func run(ctx context.Context, args []string, in io.Reader, out io.Writer) error 
 	if err != nil {
 		return err
 	}
-	if grant != "" && grant != h.Binding().Grant {
+	if chk, err := faricli.TryConspectusCliCheckGrant(grant, h.Binding().Grant); err != nil || !chk.Ok {
 		return errors.New("grant mismatch")
 	}
 	chain := []*cs.History{h}
@@ -165,7 +192,7 @@ func run(ctx context.Context, args []string, in io.Reader, out io.Writer) error 
 		}
 		chain = append(chain, prev)
 	}
-	if action == "trace" {
+	if post.IsTrace {
 		res, err := cs.Trace(name, offset, chain...)
 		if err != nil {
 			return err
@@ -180,8 +207,6 @@ func run(ctx context.Context, args []string, in io.Reader, out io.Writer) error 
 	return enc.Encode(h.Ack())
 }
 
-func inside(root, p string) bool { return p == root || strings.HasPrefix(p, root+"/") }
-
 // Open each component without following links. Requiring private, operator-
 // owned state prevents another local user from substituting keys or journals.
 func stateFile(p string, create bool) (*os.File, error) {
@@ -189,7 +214,11 @@ func stateFile(p string, create bool) (*os.File, error) {
 }
 
 func openPrivateState(p string, create bool, workspace *unix.Stat_t) (*os.File, error) {
-	if !filepath.IsAbs(p) || filepath.Clean(p) != p || p == "/" {
+	var cleanP string
+	if filepath.IsAbs(p) {
+		cleanP = filepath.Clean(p)
+	}
+	if chk, err := faricli.TryConspectusCliCheckStatePath(p, cleanP); err != nil || !chk.Ok {
 		return nil, errors.New("expected canonical absolute state file")
 	}
 	dir := filepath.Dir(p)
@@ -210,7 +239,11 @@ func openPrivateState(p string, create bool, workspace *unix.Stat_t) (*os.File, 
 		// key is read or journal is created.
 		if workspace != nil {
 			var part unix.Stat_t
-			if unix.Fstat(fd, &part) != nil || part.Dev == workspace.Dev && part.Ino == workspace.Ino {
+			if unix.Fstat(fd, &part) != nil {
+				unix.Close(fd)
+				return nil, errors.New("state must be outside the workspace")
+			}
+			if sameDevIno, derr := faricli.TryConspectusCliSameDevIno(part.Dev, part.Ino, workspace.Dev, workspace.Ino); derr != nil || sameDevIno {
 				unix.Close(fd)
 				return nil, errors.New("state must be outside the workspace")
 			}
@@ -218,8 +251,13 @@ func openPrivateState(p string, create bool, workspace *unix.Stat_t) (*os.File, 
 	}
 	defer unix.Close(fd)
 	var st unix.Stat_t
-	if unix.Fstat(fd, &st) != nil || st.Uid != uint32(os.Geteuid()) || st.Mode&0777 != 0700 {
+	if unix.Fstat(fd, &st) != nil {
 		return nil, errors.New("state directory must be owned by the caller and mode 0700")
+	}
+	if chk, cerr := faricli.TryConspectusCliCheckDirStat(st.Uid, uint32(os.Geteuid()), uint32(st.Mode&0777)); cerr != nil {
+		return nil, cerr
+	} else if !chk.Ok {
+		return nil, errors.New(chk.ErrorMsg)
 	}
 	flags := unix.O_NOFOLLOW | unix.O_CLOEXEC | unix.O_NONBLOCK | unix.O_NOCTTY
 	if create {
@@ -232,9 +270,16 @@ func openPrivateState(p string, create bool, workspace *unix.Stat_t) (*os.File, 
 		return nil, err
 	}
 	file := os.NewFile(uintptr(item), p)
-	if unix.Fstat(item, &st) != nil || st.Mode&unix.S_IFMT != unix.S_IFREG || st.Uid != uint32(os.Geteuid()) || st.Nlink != 1 || (st.Mode&07777 != 0600 && st.Mode&07777 != 0400) {
+	if unix.Fstat(item, &st) != nil {
 		file.Close()
 		return nil, errors.New("require a private, singly linked regular state file")
+	}
+	if chk, cerr := faricli.TryConspectusCliCheckFileStat(st.Mode&unix.S_IFMT == unix.S_IFREG, st.Uid, uint32(os.Geteuid()), uint64(st.Nlink), uint32(st.Mode&07777)); cerr != nil {
+		file.Close()
+		return nil, cerr
+	} else if !chk.Ok {
+		file.Close()
+		return nil, errors.New(chk.ErrorMsg)
 	}
 	if create {
 		if err := unix.Fsync(fd); err != nil {
@@ -258,8 +303,11 @@ func writeKey(p string, seed []byte) error {
 
 func observe(ctx context.Context, in io.Reader, out *json.Encoder, root, key, path string, prev *cs.History) error {
 	var workspace unix.Stat_t
-	if unix.Lstat(root, &workspace) != nil || workspace.Mode&unix.S_IFMT != unix.S_IFDIR {
-		return errors.New("expected an existing workspace directory")
+	lstatOK := unix.Lstat(root, &workspace) == nil
+	if chk, cerr := faricli.TryConspectusCliCheckWorkspaceDir(lstatOK, lstatOK && workspace.Mode&unix.S_IFMT == unix.S_IFDIR); cerr != nil {
+		return cerr
+	} else if !chk.Ok {
+		return errors.New(chk.ErrorMsg)
 	}
 	f, err := openPrivateState(key, false, &workspace)
 	if err != nil {
@@ -267,8 +315,13 @@ func observe(ctx context.Context, in io.Reader, out *json.Encoder, root, key, pa
 	}
 	seed, err := io.ReadAll(io.LimitReader(f, ed25519.SeedSize+1))
 	f.Close()
-	if err != nil || len(seed) != ed25519.SeedSize {
+	if err != nil {
 		return errors.New("invalid signing key")
+	}
+	if chk, cerr := faricli.TryConspectusCliCheckObserveKeyLen(int64(len(seed)), ed25519.SeedSize); cerr != nil {
+		return cerr
+	} else if !chk.Ok {
+		return errors.New(chk.ErrorMsg)
 	}
 	priv := ed25519.NewKeyFromSeed(seed)
 	clear(seed)
@@ -305,7 +358,7 @@ func observe(ctx context.Context, in io.Reader, out *json.Encoder, root, key, pa
 		if err := out.Encode(ack); err != nil {
 			return err
 		}
-		if req.Event != "checkpoint" {
+		if cont, cerr := faricli.TryConspectusCliObserveContinue(req.Event); cerr != nil || !cont {
 			return nil
 		}
 	}
@@ -316,11 +369,17 @@ func request(lines *bufio.Scanner, out any) error {
 		if err := lines.Err(); err != nil {
 			return err
 		}
-		return errors.New("missing event, journal incomplete")
+		if chk, cerr := faricli.TryConspectusCliCheckScannerEof(false); cerr != nil {
+			return cerr
+		} else {
+			return errors.New(chk.ErrorMsg)
+		}
 	}
 	b := lines.Bytes()
-	if !utf8.Valid(b) {
-		return errors.New("invalid UTF-8 in observation request")
+	if chk, cerr := faricli.TryConspectusCliCheckRequestUtf8(utf8.Valid(b), true); cerr != nil {
+		return cerr
+	} else if !chk.Ok {
+		return errors.New(chk.ErrorMsg)
 	}
 	if err := checkJSON(json.NewDecoder(bytes.NewReader(b)), 0); err != nil {
 		return err
@@ -330,55 +389,51 @@ func request(lines *bufio.Scanner, out any) error {
 	if err := d.Decode(out); err != nil {
 		return err
 	}
-	if d.Decode(new(any)) != io.EOF {
-		return errors.New("trailing input")
+	if chk, cerr := faricli.TryConspectusCliCheckRequestUtf8(true, d.Decode(new(any)) == io.EOF); cerr != nil {
+		return cerr
+	} else if !chk.Ok {
+		return errors.New(chk.ErrorMsg)
 	}
 	return nil
 }
 
 // The standard decoder can otherwise silently merge repeated object keys.
 func checkJSON(d *json.Decoder, depth int) error {
-	if depth > 8 {
-		return errors.New("request nested too deeply")
-	}
 	t, err := d.Token()
 	if err != nil {
 		return err
 	}
-	if t == nil {
-		return errors.New("null field")
+	if chk, cerr := faricli.TryConspectusCliCheckJsonKeyTokens(nil, int64(depth), t == nil, true); cerr != nil {
+		return cerr
+	} else if !chk.Ok {
+		return errors.New(chk.ErrorMsg)
 	}
-	if t != json.Delim('{') && t != json.Delim('[') {
-		return nil
+	dk, derr := faricli.TryConspectusCliClassifyJsonDelim(t == json.Delim('{'), t == json.Delim('['))
+	if derr != nil || !dk.F0 {
+		return derr
 	}
-	seen := make(map[string]bool)
+	var keys []string
 	for d.More() {
-		if t == json.Delim('{') {
+		if dk.F1 {
 			k, err := d.Token()
 			if err != nil {
 				return err
 			}
 			name, ok := k.(string)
-			if !ok || name != strings.ToLower(name) || !asciiField(name) || seen[name] {
+			if !ok {
 				return errors.New("ambiguous field")
 			}
-			seen[name] = true
+			keys = append(keys, name)
 		}
 		if err := checkJSON(d, depth+1); err != nil {
 			return err
 		}
 	}
-	_, err = d.Token()
-	return err
-}
-
-// encoding/json also folds non-ASCII equivalents of ASCII letters. Require
-// the literal wire spelling before checking duplicate field names.
-func asciiField(s string) bool {
-	for i := 0; i < len(s); i++ {
-		if s[i] >= utf8.RuneSelf {
-			return false
+	if dk.F1 {
+		if chk, err := faricli.TryConspectusCliCheckJsonKeyTokens(keys, int64(depth), false, true); err != nil || !chk.Ok {
+			return errors.New("ambiguous field")
 		}
 	}
-	return true
+	_, err = d.Token()
+	return err
 }
